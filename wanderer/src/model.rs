@@ -24,6 +24,10 @@ pub const MODEL_PATH: &str = "models/character.glb";
 /// Speeds at which the animation changes, in metres per second.
 const WALK_ABOVE: f32 = 0.25;
 const RUN_ABOVE: f32 = 2.6;
+/// The speeds the walk and run clips were recorded at. Playback is scaled by the
+/// ratio of real speed to these, so the feet keep up.
+const WALK_REFERENCE_SPEED: f32 = 1.4;
+const RUN_REFERENCE_SPEED: f32 = 4.0;
 
 #[derive(Component)]
 pub struct CharacterModel;
@@ -142,18 +146,30 @@ fn drive_animation(
         return;
     };
 
-    let wanted: u8 = if gait.speed > RUN_ABOVE {
+    let speed = gait.speed;
+    let wanted: u8 = if speed > RUN_ABOVE {
         2
-    } else if gait.speed > WALK_ABOVE {
+    } else if speed > WALK_ABOVE {
         1
     } else {
         0
     };
 
-    if *current == Some(wanted) {
-        return;
-    }
+    // The clip plays at whatever rate it was recorded at. Played at that rate while
+    // the body moves at a different speed, the feet slide and the whole thing reads
+    // as lagging. Scale playback by how fast the character is actually going.
+    let reference = match wanted {
+        2 => RUN_REFERENCE_SPEED,
+        1 => WALK_REFERENCE_SPEED,
+        _ => 1.0,
+    };
+    let rate = if wanted == 0 {
+        1.0
+    } else {
+        (speed / reference).clamp(0.55, 1.9)
+    };
 
+    let changed = *current != Some(wanted);
     let index = match wanted {
         2 => play.clips.run,
         1 => play.clips.walk,
@@ -161,9 +177,15 @@ fn drive_animation(
     };
 
     for mut player in &mut players {
-        player.play(index).repeat();
+        if changed {
+            player.play(index).repeat();
+        }
+        player.set_speed(rate);
     }
-    *current = Some(wanted);
+
+    if changed {
+        *current = Some(wanted);
+    }
 }
 
 /// The model rides on the player entity every frame. glTF characters face +Z and
