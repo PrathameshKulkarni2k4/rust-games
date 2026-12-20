@@ -72,6 +72,10 @@ const LOWER_ARM: f32 = 0.26;
 
 /// Knees are never locked straight.
 const BEND_MARGIN: f32 = 0.015;
+/// Height of the ankle above the sole. The IK solves for the ankle, so without
+/// this the foot box is centred on the ground and the character stands 6 cm into
+/// it - which is exactly what was happening.
+const ANKLE_HEIGHT: f32 = 0.06;
 /// Never let the pelvis sink below this, or the run reads as a crouch.
 const PELVIS_MIN: f32 = 0.78;
 
@@ -208,19 +212,27 @@ pub fn animate_character(
     let moving = (gait.speed / WALK_SPEED).clamp(0.0, 1.0);
 
     // --- solve both legs before placing anything, because the pelvis depends on them
-    let mut legs = [(0.0f32, 0.0f32); 2];
+    let mut legs = [(0.0f32, 0.0f32, false); 2];
     for (side, leg) in legs.iter_mut().enumerate() {
         let p = (gait.phase + if side == 0 { 0.0 } else { 0.5 }) % 1.0;
         let (z, lift) = foot_path(p, front, back, params.duty, params.step_height);
-        let _ = p;
-        *leg = (z, lift);
+        *leg = (z, lift, p < params.duty);
     }
 
-    // the pelvis sits as low as the more constrained leg demands
-    let pelvis = legs
-        .iter()
-        .map(|(z, _)| hip_for(*z))
-        .fold(f32::MAX, f32::min);
+    // The pelvis is limited only by the legs that are actually carrying weight.
+    // Letting a swinging leg pull it down cost up to 6.8 cm of extra bob.
+    let mut pelvis = f32::MAX;
+    let mut carrying = false;
+    for (z, _, stance) in legs.iter() {
+        if *stance {
+            carrying = true;
+            pelvis = pelvis.min(hip_for(*z));
+        }
+    }
+    if !carrying {
+        // flight: both feet off the ground, pelvis at its highest
+        pelvis = LEG - BEND_MARGIN;
+    }
     let breathing = if walking {
         0.0
     } else {
@@ -241,7 +253,8 @@ pub fn animate_character(
     // drops during a run, the shoulders and head drop with it instead of staying
     // at a fixed height and tearing away from the body.
     let lean_rotation = Quat::from_rotation_x(params.lean);
-    let spine = pelvis + root;
+    // the whole spine shifts with the pelvis, or the torso shears off the hips
+    let spine = Vec3::new(sway, pelvis + root, 0.0);
     let torso_centre = spine + lean_rotation * Vec3::new(0.0, 0.22, 0.0);
     let shoulder_centre = spine + lean_rotation * Vec3::new(0.0, 0.48, 0.0);
     let head_centre = spine + lean_rotation * Vec3::new(0.0, 0.62, 0.0);
@@ -320,8 +333,10 @@ pub fn animate_character(
 
             Slot::LegUpper(side) | Slot::LegLower(side) | Slot::Foot(side) => {
                 let sign = if side == 0 { 1.0 } else { -1.0 };
-                let (foot_z, foot_lift) = legs[side.min(1)];
-                let (thigh_angle, knee_bend) = solve_leg(foot_z, foot_lift - pelvis);
+                let (foot_z, foot_lift, _) = legs[side.min(1)];
+                // solve for the ankle, one ankle-height above the sole
+                let ankle_target = foot_lift + ANKLE_HEIGHT;
+                let (thigh_angle, knee_bend) = solve_leg(foot_z, ankle_target - pelvis);
 
                 let pivot = Vec3::new(sign * 0.10 + sway, pelvis + root, 0.0);
                 let knee = pivot + swing(Vec3::new(0.0, -THIGH, 0.0), thigh_angle);
@@ -341,8 +356,11 @@ pub fn animate_character(
                     _ => {
                         // the sole rests on the ground, toes slightly out
                         let ankle = knee + swing(Vec3::new(0.0, -SHIN, 0.0), shin_angle);
-                        Transform::from_translation(ankle + Vec3::new(0.0, -0.03, -0.04))
-                            .with_rotation(Quat::from_rotation_y(sign * 0.10))
+                        // sole on the ground, toes turned out
+                        Transform::from_translation(
+                            ankle + Vec3::new(0.0, -ANKLE_HEIGHT * 0.5, -0.04),
+                        )
+                        .with_rotation(Quat::from_rotation_y(-sign * 0.10))
                     }
                 }
             }

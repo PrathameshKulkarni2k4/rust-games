@@ -263,11 +263,14 @@ fn spawn_character(
     let hip_mesh = meshes.add(Cuboid::new(0.32, 0.18, 0.20));
     let torso_mesh = meshes.add(Cuboid::new(0.44, 0.56, 0.24));
     let head_mesh = meshes.add(Sphere::new(0.115));
-    let upper_arm_mesh = meshes.add(Capsule3d::new(0.052, 0.28));
-    let lower_arm_mesh = meshes.add(Capsule3d::new(0.046, 0.26));
+    // Capsule3d::new takes the CYLINDER length, so the total is length + 2*radius.
+    // These are sized so the whole capsule equals the segment the IK solves for;
+    // otherwise the limbs are 12-14 cm too long and the feet sink.
+    let upper_arm_mesh = meshes.add(Capsule3d::new(0.052, 0.28 - 2.0 * 0.052));
+    let lower_arm_mesh = meshes.add(Capsule3d::new(0.046, 0.26 - 2.0 * 0.046));
     let hand_mesh = meshes.add(Sphere::new(0.05));
-    let thigh_mesh = meshes.add(Capsule3d::new(0.072, 0.49));
-    let shin_mesh = meshes.add(Capsule3d::new(0.058, 0.46));
+    let thigh_mesh = meshes.add(Capsule3d::new(0.072, 0.49 - 2.0 * 0.072));
+    let shin_mesh = meshes.add(Capsule3d::new(0.058, 0.46 - 2.0 * 0.058));
     let foot_mesh = meshes.add(Cuboid::new(0.10, 0.06, 0.26));
 
     let mut spawn = |slot: crate::character::Slot,
