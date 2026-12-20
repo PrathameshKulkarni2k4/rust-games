@@ -64,20 +64,20 @@ impl Default for Gait {
 }
 
 // ---- body measurements, in metres, from the ground up
-const THIGH: f32 = 0.45;
-const SHIN: f32 = 0.42;
+const THIGH: f32 = 0.49;
+const SHIN: f32 = 0.46;
 const LEG: f32 = THIGH + SHIN;
 /// Standing hip height. Slightly below full leg length, so the knees are never
 /// locked straight - locked knees are the other thing that reads as a robot.
-const HIP_HEIGHT: f32 = 0.78;
-const SHOULDER_HEIGHT: f32 = 1.44;
+const HIP_HEIGHT: f32 = 0.92;
+const SHOULDER_HEIGHT: f32 = 1.40;
 const UPPER_ARM: f32 = 0.28;
 const LOWER_ARM: f32 = 0.26;
 /// Seconds per full cycle: two steps, so 171 steps per minute.
-const CYCLE: f32 = 0.70;
+const CYCLE: f32 = 0.64;
 /// Half the distance between the feet at contact. Beyond this the leg cannot
 /// reach and the foot has to slip.
-const MAX_HALF_STRIDE: f32 = 0.35;
+const MAX_HALF_STRIDE: f32 = 0.27;
 const FOOT_LIFT: f32 = 0.10;
 
 /// Rotate a point about X: positive swings it forward, which is -Z.
@@ -182,7 +182,7 @@ pub fn animate_character(
             Slot::Torso => {
                 let lean = 0.05 * moving;
                 let twist = 0.06 * moving * (std::f32::consts::TAU * gait.phase).sin();
-                Transform::from_xyz(sway * 0.5, HIP_HEIGHT + 0.28 + bob + root, 0.0)
+                Transform::from_xyz(sway * 0.5, HIP_HEIGHT + 0.24 + bob + root, 0.0)
                     .with_rotation(
                         Quat::from_rotation_y(twist) * Quat::from_rotation_x(lean),
                     )
@@ -191,7 +191,7 @@ pub fn animate_character(
             Slot::Head => {
                 // the head stays level while the body bobs: a stabilised camera on a stick
                 let steady = bob * 0.3;
-                Transform::from_xyz(sway * 0.3, SHOULDER_HEIGHT + 0.24 + steady + root, 0.0)
+                Transform::from_xyz(sway * 0.3, SHOULDER_HEIGHT + 0.16 + steady + root, 0.0)
             }
 
             Slot::ArmUpper(side) | Slot::ArmLower(side) | Slot::Hand(side) => {
@@ -202,7 +202,7 @@ pub fn animate_character(
                 let angle = -arm * sign;
 
                 let pivot = Vec3::new(
-                    sign * 0.20 + sway * 0.4,
+                    sign * 0.25 + sway * 0.4,
                     SHOULDER_HEIGHT + bob + root,
                     0.0,
                 );
@@ -256,9 +256,9 @@ pub fn animate_character(
                             .with_rotation(Quat::from_rotation_x(shin_angle))
                     }
                     _ => {
+                        // flat on the ground: a foot that tilts with the shin looks broken
                         let ankle = knee + swing(Vec3::new(0.0, -SHIN, 0.0), shin_angle);
                         Transform::from_translation(ankle + Vec3::new(0.0, -0.03, -0.05))
-                            .with_rotation(Quat::from_rotation_x(shin_angle * 0.5))
                     }
                 }
             }

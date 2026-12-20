@@ -260,15 +260,15 @@ fn spawn_character(
         ..default()
     });
 
-    let hip_mesh = meshes.add(Cuboid::new(0.34, 0.20, 0.22));
-    let torso_mesh = meshes.add(Cuboid::new(0.44, 0.52, 0.26));
-    let head_mesh = meshes.add(Sphere::new(0.13));
-    let upper_arm_mesh = meshes.add(Capsule3d::new(0.055, 0.28));
-    let lower_arm_mesh = meshes.add(Capsule3d::new(0.048, 0.26));
-    let hand_mesh = meshes.add(Sphere::new(0.055));
-    let thigh_mesh = meshes.add(Capsule3d::new(0.075, 0.45));
-    let shin_mesh = meshes.add(Capsule3d::new(0.062, 0.42));
-    let foot_mesh = meshes.add(Cuboid::new(0.11, 0.07, 0.24));
+    let hip_mesh = meshes.add(Cuboid::new(0.32, 0.18, 0.20));
+    let torso_mesh = meshes.add(Cuboid::new(0.44, 0.56, 0.24));
+    let head_mesh = meshes.add(Sphere::new(0.115));
+    let upper_arm_mesh = meshes.add(Capsule3d::new(0.052, 0.28));
+    let lower_arm_mesh = meshes.add(Capsule3d::new(0.046, 0.26));
+    let hand_mesh = meshes.add(Sphere::new(0.05));
+    let thigh_mesh = meshes.add(Capsule3d::new(0.072, 0.49));
+    let shin_mesh = meshes.add(Capsule3d::new(0.058, 0.46));
+    let foot_mesh = meshes.add(Cuboid::new(0.10, 0.06, 0.26));
 
     let mut spawn = |slot: crate::character::Slot,
                      mesh: Handle<Mesh>,
