@@ -773,8 +773,19 @@ pub fn setup(
     commands.spawn((
         DirectionalLight {
             illuminance: 14_000.0,
+            // Without this nothing casts a shadow, and a character with no shadow
+            // under it reads as hovering even when its feet are exactly on the
+            // ground. That was the "floating" in the footage.
+            shadow_maps_enabled: true,
             ..default()
         },
+        // Tight cascades: crisp where it matters, cheap everywhere else.
+        CascadeShadowConfigBuilder {
+            first_cascade_far_bound: 40.0,
+            maximum_distance: 160.0,
+            ..default()
+        }
+        .build(),
         Transform::from_xyz(30.0, 60.0, 20.0).looking_at(Vec3::ZERO, Vec3::Y),
     ));
 
