@@ -46,6 +46,7 @@ pub struct Art {
     pub shadow: Handle<ColorMaterial>,
     pub shadow_brute: Handle<ColorMaterial>,
     pub shadow_swarm: Handle<ColorMaterial>,
+    pub shadow_hunter: Handle<ColorMaterial>,
     pub lamp: Handle<ColorMaterial>,
     pub relic: Handle<ColorMaterial>,
     pub jar: Handle<ColorMaterial>,
@@ -77,6 +78,7 @@ pub fn setup(
         shadow: materials.add(Color::srgb(0.62, 0.10, 0.18)),
         shadow_brute: materials.add(Color::srgb(0.35, 0.06, 0.45)),
         shadow_swarm: materials.add(Color::srgb(0.85, 0.35, 0.10)),
+        shadow_hunter: materials.add(Color::srgb(0.30, 0.55, 0.62)),
         lamp: materials.add(Color::srgb(1.00, 0.72, 0.30)),
         relic: materials.add(Color::srgb(1.00, 0.80, 0.15)),
         jar: materials.add(Color::srgb(0.35, 0.65, 0.95)),
@@ -214,6 +216,7 @@ pub fn sync_shadows(
             ShadowKind::Stalker => art.shadow.clone(),
             ShadowKind::Brute => art.shadow_brute.clone(),
             ShadowKind::Swarm => art.shadow_swarm.clone(),
+            ShadowKind::Hunter => art.shadow_hunter.clone(),
         };
         if material.0 != wanted {
             material.0 = wanted;

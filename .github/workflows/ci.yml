@@ -21,7 +21,7 @@ jobs:
       # Bevy's Linux build needs these before it will compile
       - name: Linux system libraries
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev pkg-config
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev pkg-config libwayland-dev libxkbcommon-dev
 
       - uses: Swatinem/rust-cache@v2
 
