@@ -11,9 +11,9 @@ pub const PLAYER_HALF: f32 = 0.45;
 pub const PLAYER_HEIGHT: f32 = 1.8;
 
 // ---- camera
-pub const CAM_OFFSET_WALK: Vec3 = Vec3::new(0.0, 4.2, 8.5);
+pub const CAM_OFFSET_WALK: Vec3 = Vec3::new(0.0, 5.2, 10.5);
 pub const CAM_LAG_WALK: f32 = 6.0;
-pub const CAM_BACK_DRIVE: f32 = 12.5;
+pub const CAM_BACK_DRIVE: f32 = 14.5;
 pub const CAM_UP_DRIVE: f32 = 6.0;
 pub const CAM_LAG_DRIVE: f32 = 3.5;
 
@@ -45,7 +45,8 @@ pub const BLOCK: f32 = 22.0;
 pub const ROAD: f32 = 9.0;
 pub const PITCH: f32 = BLOCK + ROAD;
 pub const WORLD_HALF: f32 = 86.0;
-pub const GROUND_SIZE: f32 = 190.0;
+/// Big enough that the ground meets the horizon instead of ending in a line.
+pub const GROUND_SIZE: f32 = 460.0;
 pub const SEED: u64 = 0x9E37_79B9_7F4A_7C15;
 
 // ---- road centre lines, used by cop navigation

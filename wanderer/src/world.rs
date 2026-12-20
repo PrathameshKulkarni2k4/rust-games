@@ -136,14 +136,14 @@ fn spawn_street_furniture(
                 // only some lamps cast light: a hundred point lights would cost
                 // more than they add
                 index += 1;
-                if index % 9 == 0 {
+                if index % 3 == 0 {
                     commands.spawn((
                         PointLight {
-                            intensity: 90_000.0,
-                            range: 16.0,
+                            intensity: 240_000.0,
+                            range: 22.0,
                             ..default()
                         },
-                        Transform::from_xyz(x, 4.0, z),
+                        Transform::from_xyz(x, 3.9, z),
                         CityEntity,
                     ));
                 }
@@ -191,7 +191,7 @@ fn spawn_road_paint(commands: &mut Commands, art: &Art) {
             commands.spawn((
                 Mesh3d(art.cube.clone()),
                 MeshMaterial3d(art.paint.clone()),
-                Transform::from_xyz(*line, 0.03, offset).with_scale(Vec3::new(0.32, 0.02, 3.6)),
+                Transform::from_xyz(*line, 0.015, offset).with_scale(Vec3::new(0.34, 0.01, 3.6)),
                 CityEntity,
             ));
 
@@ -199,7 +199,7 @@ fn spawn_road_paint(commands: &mut Commands, art: &Art) {
             commands.spawn((
                 Mesh3d(art.cube.clone()),
                 MeshMaterial3d(art.paint.clone()),
-                Transform::from_xyz(offset, 0.03, *line).with_scale(Vec3::new(3.6, 0.02, 0.32)),
+                Transform::from_xyz(offset, 0.015, *line).with_scale(Vec3::new(3.6, 0.01, 0.34)),
                 CityEntity,
             ));
         }
@@ -340,8 +340,8 @@ pub fn setup(
             ..default()
         }),
         lamp_glass: materials.add(StandardMaterial {
-            base_color: Color::srgb(1.0, 0.88, 0.62),
-            perceptual_roughness: 0.2,
+            base_color: Color::srgb(1.0, 0.94, 0.78),
+            perceptual_roughness: 0.15,
             ..default()
         }),
         bark: materials.add(StandardMaterial {
@@ -461,6 +461,17 @@ pub fn setup(
             ..default()
         },
         Transform::from_xyz(30.0, 60.0, 20.0).looking_at(Vec3::ZERO, Vec3::Y),
+    ));
+
+    // ---- fill light from the opposite side. Without it, every face turned away
+    // from the sun reads as black and the city looks like flat cardboard.
+    commands.spawn((
+        DirectionalLight {
+            illuminance: 2_600.0,
+            color: Color::srgb(0.62, 0.70, 0.92),
+            ..default()
+        },
+        Transform::from_xyz(-40.0, 25.0, -30.0).looking_at(Vec3::ZERO, Vec3::Y),
     ));
 
     // ---- headlights, positioned on the car every frame by sky.rs
