@@ -60,11 +60,19 @@ pub fn spawn_cops(
     sfx: Res<Sfx>,
     art: Res<Art>,
     wanted: Res<Wanted>,
+    progress: Res<Progress>,
     players: Query<&Transform, (With<Player>, Without<Cop>)>,
     cops: Query<&Cop>,
 ) {
     let level = wanted.level();
-    if level == 0 || cops.iter().count() as u32 >= level {
+    if level == 0 {
+        return;
+    }
+
+    // Escalation: every run you have already used this session puts one more
+    // patrol on the street, so the third run starts hostile.
+    let target = (level + progress.runs_played).min(MAX_COPS as u32);
+    if cops.iter().count() as u32 >= target {
         return;
     }
 

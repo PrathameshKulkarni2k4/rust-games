@@ -162,7 +162,7 @@ pub fn update_hud(
              SPACE     jump\n\
              F         enter or leave the car\n\
              ESC       pause\n\
-             M         mute\n\n\
+             M         mute everything\n\n\
              {record}\n\n\
              PRESS SPACE TO START",
             env!("CARGO_PKG_VERSION"),

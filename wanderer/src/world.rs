@@ -5,6 +5,8 @@
 //! what lets a restart wipe it cleanly.
 
 use bevy::color::LinearRgba;
+use bevy::core_pipeline::tonemapping::Tonemapping;
+use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
 
 use crate::camera::ThirdPersonCamera;
@@ -593,8 +595,13 @@ pub fn setup(
     }
 
     // ---- camera
+    // Bloom is what turns an emissive surface into a light source. TonyMcMapface
+    // is the tonemapper Bevy's own bloom example recommends, because it keeps
+    // bright emissives from clipping to flat white.
     commands.spawn((
         Camera3d::default(),
+        Bloom::NATURAL,
+        Tonemapping::TonyMcMapface,
         Transform::from_translation(PLAYER_START + CAM_OFFSET_WALK)
             .looking_at(PLAYER_START, Vec3::Y),
         ThirdPersonCamera,
