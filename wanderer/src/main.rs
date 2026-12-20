@@ -38,6 +38,16 @@ const CAR_MAX_FORWARD: f32 = 26.0;
 const CAR_MAX_REVERSE: f32 = 9.0;
 const CAR_TURN: f32 = 1.5;
 
+// Wanted level: heat builds while you speed, cools when you behave.
+const HEAT_GAIN: f32 = 14.0;
+const HEAT_COOL: f32 = 4.0;
+const HEAT_MAX: f32 = 160.0;
+const SPEEDING: f32 = 16.0;
+const COP_TOP_SPEED: f32 = 18.0;
+const COP_ACCEL: f32 = 14.0;
+const COP_TURN: f32 = 2.4;
+const COP_CATCH: f32 = 3.2;
+
 // The city grid: BLOCKS_PER_SIDE squares of pavement, ROAD wide streets between.
 const BLOCKS_PER_SIDE: i32 = 5;
 const BLOCK: f32 = 22.0;
@@ -85,6 +95,12 @@ struct Obstacle {
 struct Shard;
 
 #[derive(Component)]
+struct Cop {
+    heading: f32,
+    speed: f32,
+}
+
+#[derive(Component)]
 struct Hud;
 
 #[derive(Resource, PartialEq, Eq, Clone, Copy)]
@@ -99,6 +115,42 @@ struct Progress {
     total: u32,
     message: String,
 }
+
+#[derive(Resource)]
+struct Wanted {
+    heat: f32,
+}
+
+impl Wanted {
+    fn level(&self) -> u32 {
+        if self.heat < 25.0 {
+            0
+        } else if self.heat < 60.0 {
+            1
+        } else if self.heat < 110.0 {
+            2
+        } else {
+            3
+        }
+    }
+}
+
+/// Handles the police need after startup: the shared cube and their paint.
+#[derive(Resource)]
+struct Art {
+    cube: Handle<Mesh>,
+    cop: Handle<StandardMaterial>,
+}
+
+/// Road points a patrol car can appear at. The spawner picks the one furthest
+/// from the player, so nobody materialises in your face.
+const COP_SPAWNS: [Vec3; 5] = [
+    Vec3::new(15.5, 1.0, -46.5),
+    Vec3::new(46.5, 1.0, 15.5),
+    Vec3::new(-15.5, 1.0, 46.5),
+    Vec3::new(-46.5, 1.0, -15.5),
+    Vec3::new(46.5, 1.0, -46.5),
+];
 
 /// A tiny deterministic generator, so the city needs no `rand` crate.
 struct Rng(u64);
@@ -131,6 +183,7 @@ fn main() {
         }))
         .insert_resource(ClearColor(Color::srgb(0.55, 0.70, 0.85)))
         .insert_resource(Mode::OnFoot)
+        .insert_resource(Wanted { heat: 0.0 })
         .insert_resource(Progress {
             collected: 0,
             total: SHARD_SPOTS.len() as u32,
@@ -141,6 +194,7 @@ fn main() {
         .add_systems(Update, walk.run_if(on_foot))
         .add_systems(Update, drive.run_if(driving))
         .add_systems(Update, seat_player_in_car.run_if(driving))
+        .add_systems(Update, (heat_system, spawn_cops, chase_cops, busted))
         .add_systems(
             Update,
             (
@@ -345,9 +399,144 @@ fn setup(
         },
         Hud,
     ));
+
+    commands.insert_resource(Art {
+        cube: cube.clone(),
+        cop: materials.add(StandardMaterial {
+            base_color: Color::srgb(0.09, 0.09, 0.12),
+            metallic: 0.3,
+            perceptual_roughness: 0.5,
+            ..default()
+        }),
+    });
 }
 
 // -------------------------------------------------------------------- systems
+
+// -------------------------------------------------------------------- police
+
+fn heat_system(time: Res<Time>, mode: Res<Mode>, cars: Query<&Car>, mut wanted: ResMut<Wanted>) {
+    let dt = time.delta_secs();
+    let speed = cars.single().map(|car| car.speed.abs()).unwrap_or(0.0);
+
+    if *mode == Mode::Driving && speed > SPEEDING {
+        wanted.heat = (wanted.heat + HEAT_GAIN * dt).min(HEAT_MAX);
+    } else {
+        wanted.heat = (wanted.heat - HEAT_COOL * dt).max(0.0);
+    }
+}
+
+fn spawn_cops(
+    mut commands: Commands,
+    art: Res<Art>,
+    wanted: Res<Wanted>,
+    players: Query<&Transform, (With<Player>, Without<Cop>)>,
+    cops: Query<&Cop>,
+) {
+    let level = wanted.level();
+    if level == 0 || cops.iter().count() as u32 >= level {
+        return;
+    }
+
+    let Ok(player) = players.single() else {
+        return;
+    };
+
+    let mut best = COP_SPAWNS[0];
+    let mut best_distance = -1.0;
+    for spot in COP_SPAWNS.iter() {
+        let distance = spot.distance(player.translation);
+        if distance > best_distance {
+            best_distance = distance;
+            best = *spot;
+        }
+    }
+
+    commands.spawn((
+        Mesh3d(art.cube.clone()),
+        MeshMaterial3d(art.cop.clone()),
+        Transform::from_translation(best).with_scale(Vec3::new(2.1, 1.2, 2.7)),
+        Visibility::Visible,
+        Cop {
+            heading: 0.0,
+            speed: 0.0,
+        },
+    ));
+}
+
+/// Turn toward the player, then drive. Steering is rate-limited, which is what
+/// stops a patrol car from pivoting instantly like a turret.
+fn chase_cops(
+    time: Res<Time>,
+    wanted: Res<Wanted>,
+    players: Query<&Transform, (With<Player>, Without<Cop>)>,
+    mut cops: Query<(&mut Transform, &mut Cop), Without<Player>>,
+) {
+    if wanted.level() == 0 {
+        return;
+    }
+    let Ok(target) = players.single() else {
+        return;
+    };
+
+    let dt = time.delta_secs();
+    let top_speed = COP_TOP_SPEED + wanted.level() as f32 * 3.0;
+
+    for (mut transform, mut cop) in &mut cops {
+        let to = target.translation - transform.translation;
+        let heading = (-to.x).atan2(-to.z);
+
+        let mut delta = heading - cop.heading;
+        while delta > std::f32::consts::PI {
+            delta -= std::f32::consts::TAU;
+        }
+        while delta < -std::f32::consts::PI {
+            delta += std::f32::consts::TAU;
+        }
+        let limit = COP_TURN * dt;
+        cop.heading += delta.clamp(-limit, limit);
+        cop.speed = (cop.speed + COP_ACCEL * dt).min(top_speed);
+
+        let rotation = Quat::from_rotation_y(cop.heading);
+        let forward = rotation * Vec3::NEG_Z;
+        transform.rotation = rotation;
+        transform.translation += forward * cop.speed * dt;
+        transform.translation.y = 1.0;
+    }
+}
+
+fn busted(
+    mut commands: Commands,
+    mut wanted: ResMut<Wanted>,
+    mut progress: ResMut<Progress>,
+    players: Query<&Transform, (With<Player>, Without<Cop>)>,
+    cops: Query<(Entity, &Transform), (With<Cop>, Without<Player>)>,
+) {
+    let Ok(player) = players.single() else {
+        return;
+    };
+
+    // heat gone: the patrol gives up and disappears
+    if wanted.level() == 0 {
+        for (entity, _) in &cops {
+            commands.entity(entity).despawn();
+        }
+        return;
+    }
+
+    let caught = cops
+        .iter()
+        .any(|(_, transform)| player.translation.distance(transform.translation) < COP_CATCH);
+    if !caught {
+        return;
+    }
+
+    for (entity, _) in &cops {
+        commands.entity(entity).despawn();
+    }
+    wanted.heat = 0.0;
+    progress.message = String::from("Busted. The heat is off.");
+}
 
 fn walk(
     keys: Res<ButtonInput<KeyCode>>,
@@ -518,8 +707,8 @@ fn apply_gravity(time: Res<Time>, mut players: Query<(&mut Transform, &mut Playe
 /// Push any moving body out of any building it is inside, along the shallowest
 /// axis, so walls read as walls instead of shoving you sideways.
 fn collide(
-    mut bodies: Query<&mut Transform, (Without<Obstacle>, Or<(With<Player>, With<Car>)>)>,
-    obstacles: Query<(&Transform, &Obstacle), (Without<Player>, Without<Car>)>,
+    mut bodies: Query<&mut Transform, (Without<Obstacle>, Or<(With<Player>, With<Car>, With<Cop>)>)>,
+    obstacles: Query<(&Transform, &Obstacle), (Without<Player>, Without<Car>, Without<Cop>)>,
 ) {
     for mut body in &mut bodies {
         for (transform, obstacle) in &obstacles {
@@ -622,6 +811,7 @@ fn follow_camera(
 fn update_hud(
     mode: Res<Mode>,
     progress: Res<Progress>,
+    wanted: Res<Wanted>,
     cars: Query<&Car>,
     mut texts: Query<&mut Text, With<Hud>>,
 ) {
@@ -635,9 +825,14 @@ fn update_hud(
         Mode::Driving => format!("driving — {speed} km/h — F to get out"),
     };
 
+    let stars = match wanted.level() {
+        0 => String::from("none"),
+        level => "*".repeat(level as usize),
+    };
+
     let body = format!(
-        "WANDERER   {}/{} shards\n{}\n{}\nWASD   SPACE jump   F car   R reset",
-        progress.collected, progress.total, line, progress.message
+        "WANDERER   {}/{} shards   wanted: {}\n{}\n{}\nWASD   SPACE jump   F car   R reset",
+        progress.collected, progress.total, stars, line, progress.message
     );
 
     for mut text in &mut texts {
@@ -647,8 +842,11 @@ fn update_hud(
 
 fn reset(
     keys: Res<ButtonInput<KeyCode>>,
+    mut commands: Commands,
     mut progress: ResMut<Progress>,
     mut mode: ResMut<Mode>,
+    mut wanted: ResMut<Wanted>,
+    cops: Query<Entity, With<Cop>>,
     mut players: Query<(&mut Transform, &mut Visibility), (With<Player>, Without<Car>)>,
     mut cars: Query<(&mut Transform, &mut Car), Without<Player>>,
     mut shards: Query<&mut Visibility, (With<Shard>, Without<Player>, Without<Car>)>,
@@ -660,6 +858,11 @@ fn reset(
     progress.collected = 0;
     progress.message = String::from("Five shards, somewhere in the city. There is a car.");
     *mode = Mode::OnFoot;
+    wanted.heat = 0.0;
+
+    for entity in &cops {
+        commands.entity(entity).despawn();
+    }
 
     for mut visibility in &mut shards {
         *visibility = Visibility::Visible;

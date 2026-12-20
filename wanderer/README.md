@@ -13,6 +13,26 @@ third-person rather than "a 3D scene you're floating over":
 - it always looks slightly above your centre, so your character sits low in frame
 - it never rotates with you — you turn, it trails
 
+## The police
+
+Speed above 16 units/s and heat builds; below that it cools. The heat number
+maps to a wanted level, and the level is the number of patrol cars on the street:
+
+| Heat | Level | What happens |
+|---|---|---|
+| under 25 | 0 | nothing, heat is cooling |
+| 25–59 | 1 | one patrol car |
+| 60–109 | 2 | two, and faster |
+| 110+ | 3 | three, faster still |
+
+Patrols spawn at the road point furthest from you (never in your face), steer
+toward you at a limited turn rate — that limit is what stops them pivoting like
+turrets — and accelerate up to a level-dependent top speed. They collide with
+buildings like everything else. Get within 3.2 units of one and you're busted:
+heat resets, they vanish.
+
+Let the heat drop to zero on its own and they give up and despawn.
+
 ## Controls
 
 | Key | Action |
