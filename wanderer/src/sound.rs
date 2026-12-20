@@ -85,7 +85,7 @@ pub fn siren_audio(
 ) {
     let wanted_now = wanted.level() > 0 && !sfx.muted;
 
-    for (mut siren, mut sink) in &mut sirens {
+    for (mut siren, sink) in &mut sirens {
         if siren.playing != wanted_now {
             sink.toggle_playback();
             siren.playing = wanted_now;

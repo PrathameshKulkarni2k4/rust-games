@@ -21,6 +21,9 @@ pub struct SkidSlot(pub usize);
 
 #[derive(Resource, Default)]
 pub struct SkidClock {
+    /// Seconds since the last quad was laid.
+    timer: f32,
+    /// Cursor into the pool.
     next: usize,
 }
 
@@ -42,11 +45,11 @@ pub fn lay_skids(
         return;
     }
 
-    clock.0 += time.delta_secs();
-    if clock.0 < SKID_INTERVAL {
+    clock.timer += time.delta_secs();
+    if clock.timer < SKID_INTERVAL {
         return;
     }
-    clock.0 = 0.0;
+    clock.timer = 0.0;
 
     let slot = clock.next % MAX_SKIDS;
     clock.next = clock.next.wrapping_add(1);

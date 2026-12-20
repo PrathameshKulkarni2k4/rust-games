@@ -344,7 +344,6 @@ pub fn check_end(mut commands: Commands, sfx: Res<Sfx>, mut run: ResMut<Run>) {
 /// in every phase, which is why it owns the transitions.
 pub fn menu_input(
     keys: Res<ButtonInput<KeyCode>>,
-    mut feedback: ResMut<Feedback>,
     mut map: ResMut<Map>,
     mut run: ResMut<Run>,
     mut clock: ResMut<ShadowClock>,

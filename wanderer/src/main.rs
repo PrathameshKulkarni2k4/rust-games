@@ -51,6 +51,7 @@ use bevy::time::Fixed;
 
 use camera::CameraPlugin;
 use car::CarPlugin;
+use config::FIXED_HZ;
 use effects::EffectsPlugin;
 use feedback::FeedbackPlugin;
 use minimap::MinimapPlugin;
