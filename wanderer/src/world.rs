@@ -1,4 +1,8 @@
 //! The city: generation, materials, the shards, and the scene setup.
+//!
+//! The layout comes from a seed, so `R` gives you a different city as well as a
+//! different hunt. Everything the generator spawns carries `CityEntity`, which is
+//! what lets a restart wipe it cleanly.
 
 use bevy::prelude::*;
 
@@ -16,6 +20,10 @@ pub struct Obstacle {
     pub half: Vec3,
 }
 
+/// Anything the city generator made. Despawned wholesale on a new run.
+#[derive(Component)]
+pub struct CityEntity;
+
 /// Which slot in `Session::shards` this shard entity represents.
 #[derive(Component)]
 pub struct Shard {
@@ -29,6 +37,11 @@ pub struct Art {
     pub cop: Handle<StandardMaterial>,
     pub shard_mesh: Handle<Mesh>,
     pub shard_material: Handle<StandardMaterial>,
+    pub asphalt: Handle<StandardMaterial>,
+    pub pavement: Handle<StandardMaterial>,
+    pub concrete: Handle<StandardMaterial>,
+    pub brick: Handle<StandardMaterial>,
+    pub glass: Handle<StandardMaterial>,
 }
 
 /// A tiny deterministic generator, so the city needs no `rand` crate.
@@ -51,7 +64,7 @@ impl Rng {
 /// Five shard positions on road intersections, picked from the run's seed so no
 /// two runs are the same hunt.
 pub fn shard_positions(seed: u64) -> Vec<Vec3> {
-    let mut rng = Rng(seed);
+    let mut rng = Rng(seed.wrapping_mul(31).wrapping_add(7));
     let mut chosen: Vec<Vec3> = Vec::new();
     let lines = ROAD_LINES.len() as f32;
 
@@ -69,7 +82,6 @@ pub fn shard_positions(seed: u64) -> Vec<Vec3> {
         chosen.push(candidate);
     }
 
-    // deterministic fallback if the spread rule was too strict
     let mut step = 0;
     while chosen.len() < MAX_SHARDS {
         let x = ROAD_LINES[step % ROAD_LINES.len()];
@@ -93,47 +105,18 @@ pub fn spawn_shards(commands: &mut Commands, art: &Art, positions: &[Vec3]) {
     }
 }
 
-pub fn setup(
-    mut commands: Commands,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-    session: Res<Session>,
-) {
-    // One unit cube, scaled per entity. Cheaper than a mesh per building.
-    let cube = meshes.add(Cuboid::new(1.0, 1.0, 1.0));
+/// Ground, pavements and buildings for one seed. Called at startup and again on
+/// every new run.
+pub fn spawn_city(commands: &mut Commands, art: &Art, seed: u64) {
+    let mut rng = Rng(seed);
 
-    let asphalt = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.16, 0.16, 0.18),
-        ..default()
-    });
-    let pavement = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.42, 0.42, 0.44),
-        ..default()
-    });
-    let concrete = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.62, 0.60, 0.55),
-        ..default()
-    });
-    let brick = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.48, 0.32, 0.26),
-        ..default()
-    });
-    let glass = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.30, 0.42, 0.55),
-        metallic: 0.4,
-        perceptual_roughness: 0.2,
-        ..default()
-    });
-
-    // ---- road surface: the whole world is asphalt, blocks sit on top of it
     commands.spawn((
-        Mesh3d(cube.clone()),
-        MeshMaterial3d(asphalt),
+        Mesh3d(art.cube.clone()),
+        MeshMaterial3d(art.asphalt.clone()),
         Transform::from_xyz(0.0, -0.25, 0.0).with_scale(Vec3::new(GROUND_SIZE, 0.5, GROUND_SIZE)),
+        CityEntity,
     ));
 
-    // ---- the grid
-    let mut rng = Rng(SEED);
     let half = (BLOCKS_PER_SIDE - 1) as f32 / 2.0;
 
     for gx in 0..BLOCKS_PER_SIDE {
@@ -142,10 +125,11 @@ pub fn setup(
             let centre_z = (gz as f32 - half) * PITCH;
 
             commands.spawn((
-                Mesh3d(cube.clone()),
-                MeshMaterial3d(pavement.clone()),
+                Mesh3d(art.cube.clone()),
+                MeshMaterial3d(art.pavement.clone()),
                 Transform::from_xyz(centre_x, 0.0, centre_z)
                     .with_scale(Vec3::new(BLOCK, 0.3, BLOCK)),
+                CityEntity,
             ));
 
             let count = if rng.next() < 0.45 { 3 } else { 2 };
@@ -159,23 +143,76 @@ pub fn setup(
                 let z = centre_z + rng.range(-offset, offset);
 
                 let material = match (rng.next() * 3.0) as i32 {
-                    0 => concrete.clone(),
-                    1 => brick.clone(),
-                    _ => glass.clone(),
+                    0 => art.concrete.clone(),
+                    1 => art.brick.clone(),
+                    _ => art.glass.clone(),
                 };
 
                 commands.spawn((
-                    Mesh3d(cube.clone()),
+                    Mesh3d(art.cube.clone()),
                     MeshMaterial3d(material),
                     Transform::from_xyz(x, height * 0.5, z)
                         .with_scale(Vec3::new(width, height, depth)),
                     Obstacle {
                         half: Vec3::new(width * 0.5, height * 0.5, depth * 0.5),
                     },
+                    CityEntity,
                 ));
             }
         }
     }
+}
+
+pub fn setup(
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    session: Res<Session>,
+) {
+    // One unit cube, scaled per entity. Cheaper than a mesh per building.
+    let cube = meshes.add(Cuboid::new(1.0, 1.0, 1.0));
+
+    let art = Art {
+        cube: cube.clone(),
+        cop: materials.add(StandardMaterial {
+            base_color: Color::srgb(0.09, 0.09, 0.12),
+            metallic: 0.3,
+            perceptual_roughness: 0.5,
+            ..default()
+        }),
+        shard_mesh: cube.clone(),
+        shard_material: materials.add(StandardMaterial {
+            base_color: Color::srgb(1.0, 0.78, 0.15),
+            metallic: 0.7,
+            perceptual_roughness: 0.2,
+            ..default()
+        }),
+        asphalt: materials.add(StandardMaterial {
+            base_color: Color::srgb(0.16, 0.16, 0.18),
+            ..default()
+        }),
+        pavement: materials.add(StandardMaterial {
+            base_color: Color::srgb(0.42, 0.42, 0.44),
+            ..default()
+        }),
+        concrete: materials.add(StandardMaterial {
+            base_color: Color::srgb(0.62, 0.60, 0.55),
+            ..default()
+        }),
+        brick: materials.add(StandardMaterial {
+            base_color: Color::srgb(0.48, 0.32, 0.26),
+            ..default()
+        }),
+        glass: materials.add(StandardMaterial {
+            base_color: Color::srgb(0.30, 0.42, 0.55),
+            metallic: 0.4,
+            perceptual_roughness: 0.2,
+            ..default()
+        }),
+    };
+
+    spawn_city(&mut commands, &art, session.seed);
+    spawn_shards(&mut commands, &art, &session.shards);
 
     // ---- the car
     commands.spawn((
@@ -242,27 +279,6 @@ pub fn setup(
         Hud,
     ));
 
-    let shard_mesh = meshes.add(Cuboid::new(1.0, 1.0, 1.0));
-    let shard_material = materials.add(StandardMaterial {
-        base_color: Color::srgb(1.0, 0.78, 0.15),
-        metallic: 0.7,
-        perceptual_roughness: 0.2,
-        ..default()
-    });
-
-    let art = Art {
-        cube: cube.clone(),
-        cop: materials.add(StandardMaterial {
-            base_color: Color::srgb(0.09, 0.09, 0.12),
-            metallic: 0.3,
-            perceptual_roughness: 0.5,
-            ..default()
-        }),
-        shard_mesh,
-        shard_material,
-    };
-
-    spawn_shards(&mut commands, &art, &session.shards);
     commands.insert_resource(art);
 }
 
@@ -293,6 +309,7 @@ pub fn collect_shards(
             progress.collected += 1;
             progress.message = if progress.collected >= progress.total {
                 progress.state = RunState::Won;
+                crate::save::record_win(progress.time_left);
                 String::from("All five found.")
             } else {
                 format!("Shard {} of {}.", progress.collected, progress.total)

@@ -4,8 +4,12 @@
 //! A one-shot is one line: spawn an `AudioPlayer` with `PlaybackSettings::DESPAWN`
 //! so the entity cleans itself up when the clip finishes.
 
-use bevy::audio::{AudioSource, PlaybackSettings};
+use bevy::audio::{AudioSink, AudioSource, PlaybackSettings};
 use bevy::prelude::*;
+
+use crate::car::Car;
+use crate::config::*;
+use crate::shared::Mode;
 
 #[derive(Resource)]
 pub struct Sfx {
@@ -16,12 +20,18 @@ pub struct Sfx {
     pub muted: bool,
 }
 
+/// The looping engine drone. Its playback speed follows the car.
+#[derive(Component)]
+pub struct EngineLoop {
+    last_muted: bool,
+}
+
 pub struct SoundPlugin;
 
 impl Plugin for SoundPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, load)
-            .add_systems(Update, toggle_mute);
+        app.add_systems(Startup, (load, spawn_engine))
+            .add_systems(Update, (toggle_mute, engine_audio));
     }
 }
 
@@ -45,6 +55,38 @@ pub fn play(commands: &mut Commands, sfx: &Sfx, clip: &Handle<AudioSource>) {
         AudioPlayer::new(clip.clone()),
         PlaybackSettings::DESPAWN,
     ));
+}
+
+fn spawn_engine(mut commands: Commands, assets: Res<AssetServer>) {
+    commands.spawn((
+        AudioPlayer::new(assets.load("sounds/engine.ogg")),
+        PlaybackSettings::LOOP,
+        EngineLoop { last_muted: false },
+    ));
+}
+
+/// Pitch follows the throttle: idle rumble on foot, a rising drone at speed.
+pub fn engine_audio(
+    sfx: Res<Sfx>,
+    mode: Res<Mode>,
+    cars: Query<&Car>,
+    mut engines: Query<(&mut EngineLoop, &AudioSink)>,
+) {
+    let speed = cars.single().map(|car| car.speed.abs()).unwrap_or(0.0);
+    let driving = *mode == Mode::Driving;
+
+    for (mut engine, sink) in &mut engines {
+        if engine.last_muted != sfx.muted {
+            sink.toggle_mute();
+            engine.last_muted = sfx.muted;
+        }
+        let target = if driving {
+            0.62 + (speed / CAR_MAX_FORWARD).min(1.0) * 0.95
+        } else {
+            0.5
+        };
+        sink.set_speed(target);
+    }
 }
 
 pub fn toggle_mute(keys: Res<ButtonInput<KeyCode>>, mut sfx: ResMut<Sfx>) {

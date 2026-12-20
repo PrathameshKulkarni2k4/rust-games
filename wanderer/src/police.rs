@@ -1,5 +1,7 @@
 //! Heat, the wanted level, and the patrol cars that act on it.
 
+use std::collections::VecDeque;
+
 use bevy::prelude::*;
 
 use crate::car::Car;
@@ -117,14 +119,7 @@ pub fn chase_cops(
         let aim = if here.distance(target.translation) < 14.0 {
             target.translation
         } else {
-            let goal_x = snap_to_road(target.translation.x);
-            let goal_z = snap_to_road(target.translation.z);
-            let here_z = snap_to_road(here.z);
-            if (here.x - goal_x).abs() > 2.5 {
-                Vec3::new(goal_x, 1.0, here_z)
-            } else {
-                Vec3::new(goal_x, 1.0, goal_z)
-            }
+            next_waypoint(here, target.translation)
         };
 
         let to = aim - here;
@@ -150,6 +145,71 @@ pub fn chase_cops(
         transform.translation += forward * cop.speed * dt;
         transform.translation.y = 1.0;
     }
+}
+
+/// Which road line a coordinate is nearest to.
+fn nearest_line(value: f32) -> usize {
+    let mut best = 0;
+    let mut best_distance = f32::MAX;
+    for (index, line) in ROAD_LINES.iter().enumerate() {
+        let distance = (value - *line).abs();
+        if distance < best_distance {
+            best_distance = distance;
+            best = index;
+        }
+    }
+    best
+}
+
+/// Breadth-first search across the 6x6 grid of intersections, returning the
+/// next intersection a patrol should drive to. This is what stops them grinding
+/// into the same building corner: they take the corner you took.
+fn next_waypoint(from: Vec3, to: Vec3) -> Vec3 {
+    let n = ROAD_LINES.len();
+    let start = nearest_line(from.z) * n + nearest_line(from.x);
+    let goal = nearest_line(to.z) * n + nearest_line(to.x);
+
+    if start == goal {
+        return to;
+    }
+
+    let mut previous = vec![usize::MAX; n * n];
+    let mut queue = VecDeque::new();
+    previous[start] = start;
+    queue.push_back(start);
+
+    while let Some(current) = queue.pop_front() {
+        if current == goal {
+            break;
+        }
+        let (ci, cj) = (current % n, current / n);
+        for (di, dj) in [(1i32, 0i32), (-1, 0), (0, 1), (0, -1)] {
+            let ni = ci as i32 + di;
+            let nj = cj as i32 + dj;
+            if ni < 0 || nj < 0 || ni >= n as i32 || nj >= n as i32 {
+                continue;
+            }
+            let index = nj as usize * n + ni as usize;
+            if previous[index] == usize::MAX {
+                previous[index] = current;
+                queue.push_back(index);
+            }
+        }
+    }
+
+    if previous[goal] == usize::MAX {
+        return to;
+    }
+
+    let mut node = goal;
+    while previous[node] != start && node != start {
+        node = previous[node];
+    }
+    if node == start {
+        return to;
+    }
+
+    Vec3::new(ROAD_LINES[node % n], 1.0, ROAD_LINES[node / n])
 }
 
 pub fn snap_to_road(value: f32) -> f32 {

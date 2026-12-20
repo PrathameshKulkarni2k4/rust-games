@@ -9,7 +9,7 @@ use crate::player::Player;
 use crate::police::{Cop, Wanted};
 use crate::shared::{GameSet, Mode};
 use crate::ui::{Progress, RunState};
-use crate::world::{shard_positions, spawn_shards, Art, Shard};
+use crate::world::{shard_positions, spawn_city, spawn_shards, Art, CityEntity, Shard};
 
 #[derive(Resource)]
 pub struct Session {
@@ -41,6 +41,7 @@ pub fn session_input(
     mut mode: ResMut<Mode>,
     mut wanted: ResMut<Wanted>,
     shards: Query<Entity, With<Shard>>,
+    city: Query<Entity, With<CityEntity>>,
     cops: Query<Entity, With<Cop>>,
     mut players: Query<(&mut Transform, &mut Visibility), (With<Player>, Without<Car>)>,
     mut cars: Query<(&mut Transform, &mut Car), Without<Player>>,
@@ -79,6 +80,10 @@ pub fn session_input(
             for entity in &cops {
                 commands.entity(entity).despawn();
             }
+            for entity in &city {
+                commands.entity(entity).despawn();
+            }
+            spawn_city(&mut commands, &art, session.seed);
             spawn_shards(&mut commands, &art, &session.shards);
 
             progress.collected = 0;

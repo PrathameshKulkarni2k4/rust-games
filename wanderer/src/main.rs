@@ -8,6 +8,7 @@
 //!   shared    Mode, run conditions helpers, and the GameSet ordering enum
 //!   config    every tunable number
 //!   session   one run: its seed, its shards, and start/pause/restart
+//!   save      your best time, between sessions
 //!   world     city generation, shards, scene setup
 //!   player    walking, jumping, gravity
 //!   car       driving, getting in and out
@@ -30,6 +31,7 @@ mod minimap;
 mod physics;
 mod player;
 mod police;
+mod save;
 mod session;
 mod shared;
 mod sound;

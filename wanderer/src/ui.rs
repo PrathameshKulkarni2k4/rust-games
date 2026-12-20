@@ -36,7 +36,7 @@ impl Progress {
             message: String::from("Five shards, somewhere in the city. There is a car."),
             time_left: MISSION_TIME,
             state: RunState::Title,
-            best_time: 0.0,
+            best_time: crate::save::load_best(),
         }
     }
 }
