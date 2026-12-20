@@ -249,6 +249,11 @@ fn spawn_character(
         perceptual_roughness: 0.75,
         ..default()
     });
+    let sleeves = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.17, 0.25, 0.40),
+        perceptual_roughness: 0.78,
+        ..default()
+    });
     let trousers = materials.add(StandardMaterial {
         base_color: Color::srgb(0.16, 0.17, 0.21),
         perceptual_roughness: 0.85,
@@ -308,7 +313,7 @@ fn spawn_character(
     spawn(crate::character::Slot::Eye(1), eye_mesh, eyes);
 
     for side in 0..2 {
-        spawn(crate::character::Slot::ArmUpper(side), upper_arm_mesh.clone(), shirt.clone());
+        spawn(crate::character::Slot::ArmUpper(side), upper_arm_mesh.clone(), sleeves.clone());
         spawn(crate::character::Slot::ArmLower(side), lower_arm_mesh.clone(), skin.clone());
         spawn(crate::character::Slot::Palm(side), palm_mesh.clone(), skin.clone());
         spawn(crate::character::Slot::Thumb(side), thumb_mesh.clone(), skin.clone());

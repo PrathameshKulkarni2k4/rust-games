@@ -149,8 +149,12 @@ fn swing(point: Vec3, angle: f32) -> Vec3 {
 }
 
 /// The highest hip that still lets a foot at `z` forward stay in reach.
+///
+/// The ankle sits ANKLE_HEIGHT above the sole, so the hip is that much higher than
+/// the leg length. Measuring to the ground instead cost 6 cm of height and bent
+/// every knee 46 degrees - the character was permanently squatting.
 fn hip_for(z: f32) -> f32 {
-    (LEG * LEG - z * z).max(0.0).sqrt() - BEND_MARGIN
+    (LEG * LEG - z * z).max(0.0).sqrt() + ANKLE_HEIGHT - BEND_MARGIN
 }
 
 /// Ankle pitch through the cycle, in radians. Negative is toes up (heel strike),
