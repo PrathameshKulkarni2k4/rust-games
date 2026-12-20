@@ -1,6 +1,7 @@
 //! The body on foot: walking, turning to face travel, jumping, gravity.
 
 use bevy::prelude::*;
+use bevy::time::Fixed;
 
 use crate::config::*;
 use crate::shared::{on_foot, GameSet};
@@ -23,7 +24,7 @@ impl Default for Player {
 
 pub fn walk(
     keys: Res<ButtonInput<KeyCode>>,
-    time: Res<Time>,
+    time: Res<Time<Fixed>>,
     mut players: Query<(&mut Transform, &mut Player)>,
 ) {
     let Ok((mut transform, mut player)) = players.single_mut() else {
@@ -65,7 +66,7 @@ pub fn walk(
     transform.translation.z = transform.translation.z.clamp(-WORLD_HALF, WORLD_HALF);
 }
 
-pub fn apply_gravity(time: Res<Time>, mut players: Query<(&mut Transform, &mut Player)>) {
+pub fn apply_gravity(time: Res<Time<Fixed>>, mut players: Query<(&mut Transform, &mut Player)>) {
     let Ok((mut transform, mut player)) = players.single_mut() else {
         return;
     };
@@ -86,9 +87,12 @@ pub struct PlayerPlugin;
 impl Plugin for PlayerPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
-            Update,
+            FixedUpdate,
             walk.run_if(on_foot).run_if(playing).in_set(GameSet::Movement),
         )
-        .add_systems(Update, apply_gravity.run_if(playing).in_set(GameSet::Movement));
+        .add_systems(
+            FixedUpdate,
+            apply_gravity.run_if(playing).in_set(GameSet::Movement),
+        );
     }
 }

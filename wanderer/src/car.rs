@@ -2,6 +2,7 @@
 //! and out of it.
 
 use bevy::prelude::*;
+use bevy::time::Fixed;
 
 use crate::config::*;
 use crate::player::Player;
@@ -17,7 +18,7 @@ pub struct Car {
 
 pub fn drive(
     keys: Res<ButtonInput<KeyCode>>,
-    time: Res<Time>,
+    time: Res<Time<Fixed>>,
     mut cars: Query<(&mut Transform, &mut Car)>,
 ) {
     let Ok((mut transform, mut car)) = cars.single_mut() else {
@@ -58,7 +59,10 @@ pub fn drive(
     if keys.pressed(KeyCode::KeyD) || keys.pressed(KeyCode::ArrowRight) {
         steer -= 1.0;
     }
-    let grip = (car.speed.abs() / CAR_MAX_FORWARD).min(1.0);
+    // A real car turns tightest when it is slow and widens as speed climbs.
+    // Parked cars still do not spin on the spot, because signum() is zero.
+    let ratio = (car.speed.abs() / CAR_MAX_FORWARD).min(1.0);
+    let grip = 1.0 - ratio * CAR_TURN_FALLOFF;
     car.heading += steer * CAR_TURN * grip * dt * car.speed.signum();
 
     let rotation = Quat::from_rotation_y(car.heading);
@@ -130,8 +134,9 @@ pub struct CarPlugin;
 
 impl Plugin for CarPlugin {
     fn build(&self, app: &mut App) {
+        // drive and the seat sync are physics: fixed rate, fixed delta
         app.add_systems(
-            Update,
+            FixedUpdate,
             (drive, seat_player_in_car)
                 .run_if(driving)
                 .run_if(playing)

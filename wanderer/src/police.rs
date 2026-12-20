@@ -3,6 +3,7 @@
 use std::collections::VecDeque;
 
 use bevy::prelude::*;
+use bevy::time::Fixed;
 
 use crate::car::Car;
 use crate::config::*;
@@ -81,15 +82,28 @@ pub fn spawn_cops(
         }
     }
 
+    let cop = commands
+        .spawn((
+            Mesh3d(art.cube.clone()),
+            MeshMaterial3d(art.cop.clone()),
+            Transform::from_translation(best).with_scale(Vec3::new(2.1, 1.2, 2.7)),
+            Visibility::Visible,
+            Cop {
+                heading: 0.0,
+                speed: 0.0,
+            },
+        ))
+        .id();
+
+    // the light bar rides on the roof; rig.rs keeps it there and despawns it
+    // with its owner
     commands.spawn((
         Mesh3d(art.cube.clone()),
-        MeshMaterial3d(art.cop.clone()),
-        Transform::from_translation(best).with_scale(Vec3::new(2.1, 1.2, 2.7)),
+        MeshMaterial3d(art.cop_light.clone()),
+        Transform::from_translation(best + Vec3::Y * 0.72)
+            .with_scale(Vec3::new(1.3, 0.14, 0.3)),
         Visibility::Visible,
-        Cop {
-            heading: 0.0,
-            speed: 0.0,
-        },
+        crate::rig::CopLightBar { owner: cop },
     ));
     play(&mut commands, &sfx, &sfx.siren);
 }
@@ -100,7 +114,7 @@ pub fn spawn_cops(
 /// Navigation uses the street grid: line up on the x road, run down z, turn.
 /// Only within 14 units does it aim straight at you.
 pub fn chase_cops(
-    time: Res<Time>,
+    time: Res<Time<Fixed>>,
     wanted: Res<Wanted>,
     players: Query<&Transform, (With<Player>, Without<Cop>)>,
     mut cops: Query<(&mut Transform, &mut Cop), Without<Player>>,
@@ -259,9 +273,13 @@ impl Plugin for PolicePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Wanted>().add_systems(
             Update,
-            (heat_system, spawn_cops, chase_cops, busted)
+            (heat_system, spawn_cops, busted)
                 .run_if(playing)
                 .in_set(GameSet::Ai),
+        )
+        .add_systems(
+            FixedUpdate,
+            chase_cops.run_if(playing).in_set(GameSet::Ai),
         );
     }
 }

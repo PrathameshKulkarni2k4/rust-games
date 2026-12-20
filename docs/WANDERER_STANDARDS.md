@@ -54,15 +54,16 @@ grades it (`ok` / `heavy` / `over budget`).
 
 | Standard | Us | Notes |
 |---|---|---|
-| Fixed timestep | **No** | Everything runs on variable `Update`. At high frame rates the collision push-out is stable, but a 30 fps drop changes behaviour |
+| Fixed timestep | **Yes** | Movement, collision and pursuit run in `FixedUpdate` at 64 Hz; presentation stays per-frame |
 | Collision layers / masks | **No** | One layer; every body tests every building |
 | Appropriate collision shapes | **Partial** | AABB only — no circles for the player, no capsules |
 | Stable character controller | **Partial** | Works on flat ground; no slopes to test |
 | Prevent tunnelling | **No** | A fast car can pass through a thin building at high dt |
 | Raycasting for interaction | **No** | Pickup uses distance checks |
 
-**The one I'd fix first:** fixed timestep. It is the difference between "works on
-my machine" and "works the same everywhere".
+Fixed timestep is in place: walking, driving, gravity, collision and pursuit all
+step at 64 Hz, so a frame-rate drop no longer changes how far the car travels or
+whether it slips through a wall.
 
 ## Animation
 
@@ -83,8 +84,7 @@ release ❌.
 
 ## What to do next, in order
 
-1. **Fixed timestep physics** — the highest-value standards gap.
-2. **Config file** — read tuning from `config.txt` next to the exe, so balance
+1. **Config file** — read tuning from `config.txt` next to the exe, so balance
    changes don't need a rebuild.
-3. **Playtesters** — every standard above is guesswork until someone else plays.
-4. **glTF character with animation** — blocked on art.
+2. **Playtesters** — every standard above is guesswork until someone else plays.
+3. **glTF character with animation** — blocked on art.

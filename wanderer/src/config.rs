@@ -4,6 +4,9 @@
 use bevy::prelude::*;
 
 // ---- walking
+/// Physics runs at a fixed 64 Hz, so behaviour does not change with frame rate.
+pub const FIXED_HZ: f64 = 64.0;
+
 pub const WALK_SPEED: f32 = 7.0;
 pub const JUMP_SPEED: f32 = 8.5;
 pub const GRAVITY: f32 = -24.0;
@@ -25,9 +28,11 @@ pub const ENTER_RADIUS: f32 = 3.5;
 pub const CAR_ACCEL: f32 = 16.0;
 pub const CAR_BRAKE: f32 = 26.0;
 pub const CAR_DRAG: f32 = 3.2;
-pub const CAR_MAX_FORWARD: f32 = 26.0;
+pub const CAR_MAX_FORWARD: f32 = 31.0;
 pub const CAR_MAX_REVERSE: f32 = 9.0;
-pub const CAR_TURN: f32 = 1.5;
+pub const CAR_TURN: f32 = 1.9;
+/// Below this fraction of top speed the car turns in tightly; above it, less.
+pub const CAR_TURN_FALLOFF: f32 = 0.55;
 
 // ---- the wanted level
 pub const HEAT_GAIN: f32 = 14.0;

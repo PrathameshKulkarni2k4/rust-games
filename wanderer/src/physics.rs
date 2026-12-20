@@ -45,6 +45,6 @@ pub struct PhysicsPlugin;
 
 impl Plugin for PhysicsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, collide.run_if(playing).in_set(GameSet::Physics));
+        app.add_systems(FixedUpdate, collide.run_if(playing).in_set(GameSet::Physics));
     }
 }

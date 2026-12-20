@@ -47,6 +47,7 @@ mod ui;
 mod world;
 
 use bevy::prelude::*;
+use bevy::time::Fixed;
 
 use camera::CameraPlugin;
 use car::CarPlugin;
@@ -77,18 +78,22 @@ fn main() {
         }))
         .insert_resource(ClearColor(Color::srgb(0.55, 0.70, 0.85)))
         .insert_resource(Mode::OnFoot)
+        .insert_resource(Time::<Fixed>::from_hz(FIXED_HZ))
+        // physics runs at a fixed rate; presentation runs per frame
         .configure_sets(
-            Update,
+            FixedUpdate,
             (
                 GameSet::Input,
                 GameSet::Ai,
                 GameSet::Rules,
                 GameSet::Movement,
                 GameSet::Physics,
-                GameSet::Camera,
-                GameSet::Ui,
             )
                 .chain(),
+        )
+        .configure_sets(
+            Update,
+            (GameSet::Movement, GameSet::Camera, GameSet::Ui).chain(),
         )
         .add_plugins((
             SessionPlugin,

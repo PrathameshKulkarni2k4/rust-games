@@ -45,6 +45,12 @@ pub struct Art {
     pub glass: Handle<StandardMaterial>,
     pub stone: Handle<StandardMaterial>,
     pub paint: Handle<StandardMaterial>,
+    pub cop_light: Handle<StandardMaterial>,
+    pub car_glass: Handle<StandardMaterial>,
+    pub headlight: Handle<StandardMaterial>,
+    pub taillight: Handle<StandardMaterial>,
+    pub trim: Handle<StandardMaterial>,
+    pub rim: Handle<StandardMaterial>,
     pub lamp_metal: Handle<StandardMaterial>,
     pub lamp_glass: Handle<StandardMaterial>,
     pub bark: Handle<StandardMaterial>,
@@ -379,6 +385,38 @@ pub fn setup(
             perceptual_roughness: 0.85,
             ..default()
         }),
+        cop_light: materials.add(StandardMaterial {
+            base_color: Color::srgb(0.95, 0.10, 0.15),
+            perceptual_roughness: 0.15,
+            ..default()
+        }),
+        car_glass: materials.add(StandardMaterial {
+            base_color: Color::srgb(0.06, 0.10, 0.16),
+            metallic: 0.85,
+            perceptual_roughness: 0.08,
+            ..default()
+        }),
+        headlight: materials.add(StandardMaterial {
+            base_color: Color::srgb(1.0, 0.97, 0.88),
+            perceptual_roughness: 0.1,
+            ..default()
+        }),
+        taillight: materials.add(StandardMaterial {
+            base_color: Color::srgb(0.85, 0.06, 0.10),
+            perceptual_roughness: 0.2,
+            ..default()
+        }),
+        trim: materials.add(StandardMaterial {
+            base_color: Color::srgb(0.09, 0.09, 0.10),
+            perceptual_roughness: 0.6,
+            ..default()
+        }),
+        rim: materials.add(StandardMaterial {
+            base_color: Color::srgb(0.72, 0.74, 0.78),
+            metallic: 0.95,
+            perceptual_roughness: 0.22,
+            ..default()
+        }),
         skid_mesh: cube.clone(),
         skid_material: materials.add(StandardMaterial {
             base_color: Color::srgb(0.07, 0.07, 0.08),
@@ -423,35 +461,70 @@ pub fn setup(
         },
     ));
 
-    // cabin
-    commands.spawn((
-        Mesh3d(meshes.add(Cuboid::new(1.7, 0.55, 1.3))),
-        MeshMaterial3d(materials.add(StandardMaterial {
-            base_color: Color::srgb(0.10, 0.16, 0.28),
-            metallic: 0.7,
-            perceptual_roughness: 0.15,
-            ..default()
-        })),
-        Transform::from_translation(CAR_START),
-        Visibility::Visible,
-        crate::rig::CarCabin,
-    ));
+    // ---- the rest of the body. Offsets are in the car's local space; rig.rs
+    // positions them every frame from the car transform.
+    let part = |commands: &mut Commands,
+                offset: Vec3,
+                scale: Vec3,
+                material: Handle<StandardMaterial>| {
+        commands.spawn((
+            Mesh3d(cube.clone()),
+            MeshMaterial3d(material),
+            Transform::from_translation(CAR_START).with_scale(scale),
+            Visibility::Visible,
+            crate::rig::CarPart { offset },
+        ));
+    };
 
-    // wheels
+    // bonnet paint, made before the closure so the closure borrows nothing mutable
+    let body_paint = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.16, 0.38, 0.85),
+        metallic: 0.6,
+        perceptual_roughness: 0.28,
+        ..default()
+    });
+
+    part(&mut commands, Vec3::new(0.0, 0.34, -1.35), Vec3::new(1.95, 0.14, 1.5), body_paint);
+    part(&mut commands, Vec3::new(0.0, 0.66, 0.35), Vec3::new(1.72, 0.55, 1.75), art.car_glass.clone());
+    part(&mut commands, Vec3::new(0.0, 0.98, 1.95), Vec3::new(1.85, 0.07, 0.32), art.trim.clone());
+
+    // side skirts
+    for side in [-1.0f32, 1.0] {
+        part(&mut commands, Vec3::new(side * 1.06, -0.12, 0.0), Vec3::new(0.06, 0.16, 3.4), art.trim.clone());
+    }
+
+    // lights
+    for side in [-1.0f32, 1.0] {
+        part(&mut commands, Vec3::new(side * 0.68, 0.2, -2.16), Vec3::new(0.42, 0.1, 0.06), art.headlight.clone());
+        part(&mut commands, Vec3::new(side * 0.72, 0.24, 2.16), Vec3::new(0.46, 0.09, 0.06), art.taillight.clone());
+        part(&mut commands, Vec3::new(side * 0.42, -0.3, 2.2), Vec3::new(0.13, 0.13, 0.13), art.trim.clone());
+    }
+
+    // wheels: a tyre and a rim per corner, spinning with distance travelled
     let tyre = materials.add(StandardMaterial {
         base_color: Color::srgb(0.06, 0.06, 0.07),
         perceptual_roughness: 0.95,
         ..default()
     });
-    let wheel_mesh = meshes.add(Cylinder::new(0.34, 0.26));
-    for index in 0..4 {
+    let wheel_mesh = meshes.add(Cylinder::new(0.38, 0.3));
+    let rim_mesh = meshes.add(Cylinder::new(0.21, 0.32));
+
+    for (x, z) in [(-0.98, -1.42), (0.98, -1.42), (-0.98, 1.42), (0.98, 1.42)] {
+        let offset = Vec3::new(x, -0.3, z);
+
         commands.spawn((
             Mesh3d(wheel_mesh.clone()),
             MeshMaterial3d(tyre.clone()),
-            Transform::from_translation(CAR_START)
-                .with_rotation(Quat::from_rotation_z(std::f32::consts::FRAC_PI_2)),
+            Transform::from_translation(CAR_START),
             Visibility::Visible,
-            crate::rig::Wheel(index),
+            crate::rig::WheelPart { offset },
+        ));
+        commands.spawn((
+            Mesh3d(rim_mesh.clone()),
+            MeshMaterial3d(art.rim.clone()),
+            Transform::from_translation(CAR_START),
+            Visibility::Visible,
+            crate::rig::WheelPart { offset },
         ));
     }
 
