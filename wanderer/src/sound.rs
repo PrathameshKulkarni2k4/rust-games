@@ -55,7 +55,11 @@ fn spawn_siren(mut commands: Commands, sfx: Res<Sfx>) {
     commands.spawn((
         AudioPlayer::new(sfx.siren_loop.clone()),
         PlaybackSettings::LOOP,
-        SirenLoop { playing: false },
+        // `true`, not `false`: an AudioPlayer starts playing the moment it
+        // spawns, so the flag has to match reality or the first comparison sees
+        // "already off" and never turns it off. That is why the siren wailed on
+        // the title screen with the wanted level at none.
+        SirenLoop { playing: true },
     ));
 }
 
