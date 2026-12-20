@@ -1,7 +1,8 @@
 # WANDERER
 
-A third-person 3D slice in Rust + Bevy 0.20. Walk, jump, bump into boxes, collect
-five gold shards.
+A third-person 3D slice in Rust + Bevy 0.20, with a car you can get into and drive.
+Walk, jump, collect five gold shards — then press `F` beside the blue car and the
+game changes shape.
 
 No models, no textures, no animation — every object is a cuboid with a colour.
 What's real here is the **camera rig**, because that's what makes a game feel
@@ -16,9 +17,10 @@ third-person rather than "a 3D scene you're floating over":
 
 | Key | Action |
 |---|---|
-| `WASD` / arrows | walk (world axes) |
-| `Space` | jump |
-| `R` | reset position and shards |
+| `WASD` / arrows | walk, or drive when in the car |
+| `Space` | jump (on foot only) |
+| `F` | enter / leave the car |
+| `R` | reset everything |
 
 ## Run it
 
@@ -36,7 +38,9 @@ Needs Rust 1.97.1+. First build compiles Bevy: 5–15 minutes.
 | `apply_gravity` | vertical velocity, floor at half the body height |
 | `collide` | AABB push-out against every box, resolved on the shallowest axis |
 | `collect_shards` | distance check, hides the shard, counts progress |
-| `follow_camera` | the rig described above |
+| `drive` | throttle, engine braking, steering that scales with speed |
+| `enter_or_leave_car` | `F` within 3.5 units, hides the body, seats you in |
+| `follow_camera` | the rig described above, pulled back to 12.5 units when driving |
 | `spin_shards` | shards rotate so they read as pickups, not scenery |
 
 ## What's missing (be honest about this)

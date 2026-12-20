@@ -1,16 +1,15 @@
-//! WANDERER — a third-person 3D slice in Bevy 0.20.
+//! WANDERER — third-person 3D slice in Bevy 0.20, now with a car.
 //!
-//! A real third-person camera: the view trails behind you, follows smoothly,
-//! and looks at your shoulders. You walk, you jump, you bump into boxes, and you
-//! collect five gold shards scattered around a courtyard.
+//! Walk around, jump, collect shards — then press F next to the blue car, and the
+//! game changes shape: throttle, steering, a chase camera that pulls back, and a
+//! speed readout. Press F again to get out.
 //!
-//! No models and no textures — every object is a box with a colour. This is the
-//! skeleton a 3D game hangs on: camera rig, ground plane, lighting, collision,
-//! pickups. Replace the boxes with glTF models later and the skeleton still holds.
+//! No models, no textures: every object is a cuboid with a colour. What's real is
+//! the camera rig, the driving feel, and the collision.
 //!
-//! Controls:  WASD to walk,  SPACE to jump,  R to reset.
+//! Controls:  WASD walk / drive,  SPACE jump,  F enter or leave the car,  R reset.
 //!
-//! Run:  cargo run
+//! Run:  cargo run -p wanderer
 
 use bevy::prelude::*;
 use bevy::text::FontSize;
@@ -20,14 +19,34 @@ const JUMP_SPEED: f32 = 8.5;
 const GRAVITY: f32 = -24.0;
 const PLAYER_HALF: f32 = 0.45;
 const PLAYER_HEIGHT: f32 = 1.8;
-const CAM_OFFSET: Vec3 = Vec3::new(0.0, 4.2, 8.5);
-const CAM_LAG: f32 = 6.0;
+
+const CAM_OFFSET_WALK: Vec3 = Vec3::new(0.0, 4.2, 8.5);
+const CAM_LAG_WALK: f32 = 6.0;
+const CAM_BACK_DRIVE: f32 = 12.5;
+const CAM_UP_DRIVE: f32 = 6.0;
+const CAM_LAG_DRIVE: f32 = 3.5;
+
 const PICKUP_RADIUS: f32 = 1.4;
+const ENTER_RADIUS: f32 = 3.5;
+
+const CAR_ACCEL: f32 = 16.0;
+const CAR_BRAKE: f32 = 26.0;
+const CAR_DRAG: f32 = 3.2;
+const CAR_MAX_FORWARD: f32 = 26.0;
+const CAR_MAX_REVERSE: f32 = 9.0;
+const CAR_TURN: f32 = 1.5;
+const CAR_HALF: f32 = 1.1;
 
 #[derive(Component)]
 struct Player {
     velocity_y: f32,
     grounded: bool,
+}
+
+#[derive(Component)]
+struct Car {
+    speed: f32,
+    heading: f32,
 }
 
 #[derive(Component)]
@@ -43,6 +62,12 @@ struct Shard;
 
 #[derive(Component)]
 struct Hud;
+
+#[derive(Resource, PartialEq, Eq, Clone, Copy)]
+enum Mode {
+    OnFoot,
+    Driving,
+}
 
 #[derive(Resource)]
 struct Progress {
@@ -64,7 +89,6 @@ const BLOCKS: [(Vec3, Vec3); 9] = [
     (Vec3::new(-2.0, 0.5, -3.0), Vec3::new(0.7, 0.5, 0.7)),
 ];
 
-/// The five shards to collect.
 const SHARDS: [Vec3; 5] = [
     Vec3::new(8.0, 1.0, -9.0),
     Vec3::new(-12.0, 1.0, -8.0),
@@ -72,6 +96,8 @@ const SHARDS: [Vec3; 5] = [
     Vec3::new(-9.0, 1.0, 11.0),
     Vec3::new(0.0, 1.0, 14.0),
 ];
+
+const CAR_START: Vec3 = Vec3::new(4.0, 1.0, 3.0);
 
 fn main() {
     App::new()
@@ -84,16 +110,19 @@ fn main() {
             ..default()
         }))
         .insert_resource(ClearColor(Color::srgb(0.55, 0.70, 0.85)))
+        .insert_resource(Mode::OnFoot)
         .insert_resource(Progress {
             collected: 0,
             total: SHARDS.len() as u32,
-            message: String::from("Collect the five gold shards."),
+            message: String::from("Collect the five gold shards. There is a car."),
         })
         .add_systems(Startup, setup)
+        .add_systems(Update, enter_or_leave_car)
+        .add_systems(Update, walk.run_if(on_foot))
+        .add_systems(Update, drive.run_if(driving))
         .add_systems(
             Update,
             (
-                walk,
                 apply_gravity,
                 collide,
                 spin_shards,
@@ -104,6 +133,14 @@ fn main() {
             ),
         )
         .run();
+}
+
+fn on_foot(mode: Res<Mode>) -> bool {
+    *mode == Mode::OnFoot
+}
+
+fn driving(mode: Res<Mode>) -> bool {
+    *mode == Mode::Driving
 }
 
 fn setup(
@@ -151,6 +188,23 @@ fn setup(
         ));
     }
 
+    // ---- the car
+    commands.spawn((
+        Mesh3d(meshes.add(Cuboid::new(CAR_HALF * 2.0, 1.0, CAR_HALF * 2.6))),
+        MeshMaterial3d(materials.add(StandardMaterial {
+            base_color: Color::srgb(0.16, 0.38, 0.85),
+            metallic: 0.5,
+            perceptual_roughness: 0.35,
+            ..default()
+        })),
+        Transform::from_translation(CAR_START),
+        Visibility::Visible,
+        Car {
+            speed: 0.0,
+            heading: 0.0,
+        },
+    ));
+
     // ---- player
     commands.spawn((
         Mesh3d(meshes.add(Cuboid::new(PLAYER_HALF * 2.0, PLAYER_HEIGHT, PLAYER_HALF * 2.0))),
@@ -159,13 +213,14 @@ fn setup(
             ..default()
         })),
         Transform::from_xyz(0.0, PLAYER_HEIGHT * 0.5, 0.0),
+        Visibility::Visible,
         Player {
             velocity_y: 0.0,
             grounded: true,
         },
     ));
 
-    // ---- lights: one sun with shadows, one fill so nothing is pure black
+    // ---- lights
     commands.spawn((
         DirectionalLight {
             illuminance: 14_000.0,
@@ -173,15 +228,12 @@ fn setup(
         },
         Transform::from_xyz(12.0, 20.0, 8.0).looking_at(Vec3::ZERO, Vec3::Y),
     ));
-    commands.spawn((
-        PointLight::default(),
-        Transform::from_xyz(-8.0, 9.0, -8.0),
-    ));
+    commands.spawn((PointLight::default(), Transform::from_xyz(-8.0, 9.0, -8.0)));
 
-    // ---- camera, already behind the player
+    // ---- camera
     commands.spawn((
         Camera3d::default(),
-        Transform::from_translation(CAM_OFFSET).looking_at(Vec3::Y, Vec3::Y),
+        Transform::from_translation(CAM_OFFSET_WALK).looking_at(Vec3::Y, Vec3::Y),
         ThirdPersonCamera,
     ));
 
@@ -233,20 +285,114 @@ fn walk(
     transform.translation.x += step.x;
     transform.translation.z += step.z;
 
-    // face the direction of travel, so the box turns as you walk
     if dir != Vec3::ZERO {
         let facing = transform.translation + dir;
         transform.look_at(facing, Vec3::Y);
     }
 
-    if (keys.just_pressed(KeyCode::Space)) && player.grounded {
+    if keys.just_pressed(KeyCode::Space) && player.grounded {
         player.velocity_y = JUMP_SPEED;
         player.grounded = false;
     }
 
-    // stay inside the courtyard
     transform.translation.x = transform.translation.x.clamp(-33.0, 33.0);
     transform.translation.z = transform.translation.z.clamp(-33.0, 33.0);
+}
+
+/// Driving: throttle, brake, steering that only bites when you are moving, and
+/// a lateral-free model — the car always travels the way it is pointing.
+fn drive(
+    keys: Res<ButtonInput<KeyCode>>,
+    time: Res<Time>,
+    mut cars: Query<(&mut Transform, &mut Car)>,
+) {
+    let Ok((mut transform, mut car)) = cars.single_mut() else {
+        return;
+    };
+    let dt = time.delta_secs();
+
+    let mut throttle = 0.0;
+    if keys.pressed(KeyCode::KeyW) || keys.pressed(KeyCode::ArrowUp) {
+        throttle += 1.0;
+    }
+    if keys.pressed(KeyCode::KeyS) || keys.pressed(KeyCode::ArrowDown) {
+        throttle -= 1.0;
+    }
+
+    if throttle > 0.0 {
+        car.speed += CAR_ACCEL * dt;
+    } else if throttle < 0.0 {
+        car.speed -= CAR_BRAKE * dt;
+    } else {
+        // engine braking, never quite reaching zero in one frame
+        let drag = CAR_DRAG * dt;
+        if car.speed > drag {
+            car.speed -= drag;
+        } else if car.speed < -drag {
+            car.speed += drag;
+        } else {
+            car.speed = 0.0;
+        }
+    }
+    car.speed = car.speed.clamp(-CAR_MAX_REVERSE, CAR_MAX_FORWARD);
+
+    // steering scales with speed: parked cars do not spin on the spot
+    let mut steer = 0.0;
+    if keys.pressed(KeyCode::KeyA) || keys.pressed(KeyCode::ArrowLeft) {
+        steer += 1.0;
+    }
+    if keys.pressed(KeyCode::KeyD) || keys.pressed(KeyCode::ArrowRight) {
+        steer -= 1.0;
+    }
+    let grip = (car.speed.abs() / CAR_MAX_FORWARD).min(1.0);
+    car.heading += steer * CAR_TURN * grip * dt * car.speed.signum();
+
+    let rotation = Quat::from_rotation_y(car.heading);
+    let forward = rotation * Vec3::NEG_Z;
+    transform.rotation = rotation;
+    transform.translation += forward * car.speed * dt;
+
+    transform.translation.x = transform.translation.x.clamp(-33.0, 33.0);
+    transform.translation.z = transform.translation.z.clamp(-33.0, 33.0);
+}
+
+fn enter_or_leave_car(
+    keys: Res<ButtonInput<KeyCode>>,
+    mut mode: ResMut<Mode>,
+    mut progress: ResMut<Progress>,
+    mut players: Query<(&mut Transform, &mut Visibility), (With<Player>, Without<Car>)>,
+    mut cars: Query<(&mut Transform, &mut Car), Without<Player>>,
+) {
+    if !keys.just_pressed(KeyCode::KeyF) {
+        return;
+    }
+
+    let Ok((mut player, mut player_visible)) = players.single_mut() else {
+        return;
+    };
+    let Ok((mut car_transform, mut car)) = cars.single_mut() else {
+        return;
+    };
+
+    match *mode {
+        Mode::OnFoot => {
+            if player.translation.distance(car_transform.translation) <= ENTER_RADIUS {
+                *mode = Mode::Driving;
+                *player_visible = Visibility::Hidden;
+                player.translation = car_transform.translation;
+                progress.message = String::from("Engine on. W to go, A and D to steer.");
+            }
+        }
+        Mode::Driving => {
+            *mode = Mode::OnFoot;
+            *player_visible = Visibility::Visible;
+            car.speed = 0.0;
+            let rotation = Quat::from_rotation_y(car.heading);
+            let right = rotation * Vec3::X;
+            player.translation = car_transform.translation + right * 2.2 + Vec3::Y * 0.6;
+            progress.message = String::from("Out of the car.");
+        }
+    }
 }
 
 fn apply_gravity(time: Res<Time>, mut players: Query<(&mut Transform, &mut Player)>) {
@@ -265,35 +411,33 @@ fn apply_gravity(time: Res<Time>, mut players: Query<(&mut Transform, &mut Playe
     }
 }
 
-/// Push the player out of any box they have walked into. Cheap, but it reads
-/// like real collision because it resolves along the shallowest axis.
+/// Push whoever is moving out of any box they have walked or driven into,
+/// resolving along the shallowest axis so it reads as a wall, not a shove.
 fn collide(
-    mut players: Query<&mut Transform, With<Player>>,
-    obstacles: Query<(&Transform, &Obstacle), Without<Player>>,
+    mut bodies: Query<&mut Transform, (Without<Obstacle>, Or<(With<Player>, With<Car>)>)>,
+    obstacles: Query<(&Transform, &Obstacle), (Without<Player>, Without<Car>)>,
 ) {
-    let Ok(mut player) = players.single_mut() else {
-        return;
-    };
+    for mut body in &mut bodies {
+        let radius = PLAYER_HALF;
+        for (transform, obstacle) in &obstacles {
+            let centre = transform.translation;
+            let half = obstacle.half;
 
-    for (transform, obstacle) in &obstacles {
-        let centre = transform.translation;
-        let half = obstacle.half;
+            if body.translation.y - PLAYER_HEIGHT * 0.5 > centre.y + half.y - 0.1 {
+                continue;
+            }
 
-        // ignore anything the player is standing on top of
-        if player.translation.y - PLAYER_HEIGHT * 0.5 > centre.y + half.y - 0.1 {
-            continue;
-        }
+            let dx = body.translation.x - centre.x;
+            let dz = body.translation.z - centre.z;
+            let overlap_x = half.x + radius - dx.abs();
+            let overlap_z = half.z + radius - dz.abs();
 
-        let dx = player.translation.x - centre.x;
-        let dz = player.translation.z - centre.z;
-        let overlap_x = half.x + PLAYER_HALF - dx.abs();
-        let overlap_z = half.z + PLAYER_HALF - dz.abs();
-
-        if overlap_x > 0.0 && overlap_z > 0.0 {
-            if overlap_x < overlap_z {
-                player.translation.x += if dx >= 0.0 { overlap_x } else { -overlap_x };
-            } else {
-                player.translation.z += if dz >= 0.0 { overlap_z } else { -overlap_z };
+            if overlap_x > 0.0 && overlap_z > 0.0 {
+                if overlap_x < overlap_z {
+                    body.translation.x += if dx >= 0.0 { overlap_x } else { -overlap_x };
+                } else {
+                    body.translation.z += if dz >= 0.0 { overlap_z } else { -overlap_z };
+                }
             }
         }
     }
@@ -330,30 +474,72 @@ fn collect_shards(
     }
 }
 
-/// The third-person rig: trail the player, ease in, look slightly above them.
+/// The rig: close behind on foot, pulled back and higher when driving, and it
+/// eases rather than snaps so speed reads as weight.
 fn follow_camera(
+    mode: Res<Mode>,
     time: Res<Time>,
-    players: Query<&Transform, (With<Player>, Without<ThirdPersonCamera>)>,
-    mut cameras: Query<&mut Transform, (With<ThirdPersonCamera>, Without<Player>)>,
+    players: Query<&Transform, (With<Player>, Without<ThirdPersonCamera>, Without<Car>)>,
+    cars: Query<(&Transform, &Car), Without<ThirdPersonCamera>>,
+    mut cameras: Query<&mut Transform, (With<ThirdPersonCamera>, Without<Player>, Without<Car>)>,
 ) {
-    let Ok(player) = players.single() else {
-        return;
-    };
     let Ok(mut camera) = cameras.single_mut() else {
         return;
     };
 
-    let wanted = player.translation + CAM_OFFSET;
-    let blend = (CAM_LAG * time.delta_secs()).min(1.0);
+    let (focus, wanted, lag) = match *mode {
+        Mode::OnFoot => {
+            let Ok(player) = players.single() else {
+                return;
+            };
+            (
+                player.translation,
+                player.translation + CAM_OFFSET_WALK,
+                CAM_LAG_WALK,
+            )
+        }
+        Mode::Driving => {
+            let Ok((car_transform, car)) = cars.single() else {
+                return;
+            };
+            let rotation = Quat::from_rotation_y(car.heading);
+            let behind = rotation * Vec3::Z;
+            (
+                car_transform.translation,
+                car_transform.translation
+                    + behind * CAM_BACK_DRIVE
+                    + Vec3::Y * CAM_UP_DRIVE,
+                CAM_LAG_DRIVE,
+            )
+        }
+    };
+
+    let blend = (lag * time.delta_secs()).min(1.0);
     camera.translation = camera.translation.lerp(wanted, blend);
-    camera.look_at(player.translation + Vec3::Y * 1.2, Vec3::Y);
+    camera.look_at(focus + Vec3::Y * 1.2, Vec3::Y);
 }
 
-fn update_hud(progress: Res<Progress>, mut texts: Query<&mut Text, With<Hud>>) {
+fn update_hud(
+    mode: Res<Mode>,
+    progress: Res<Progress>,
+    cars: Query<&Car>,
+    mut texts: Query<&mut Text, With<Hud>>,
+) {
+    let speed = cars
+        .single()
+        .map(|car| (car.speed.abs() * 3.6) as i32)
+        .unwrap_or(0);
+
+    let line = match *mode {
+        Mode::OnFoot => String::from("on foot — F to enter the car"),
+        Mode::Driving => format!("driving — {speed} km/h — F to get out"),
+    };
+
     let body = format!(
-        "WANDERER   {}/{} shards\n{}\nWASD to walk   SPACE to jump   R to reset",
-        progress.collected, progress.total, progress.message
+        "WANDERER   {}/{} shards\n{}\n{}\nWASD   SPACE jump   F car   R reset",
+        progress.collected, progress.total, line, progress.message
     );
+
     for mut text in &mut texts {
         *text = Text::new(body.clone());
     }
@@ -362,21 +548,32 @@ fn update_hud(progress: Res<Progress>, mut texts: Query<&mut Text, With<Hud>>) {
 fn reset(
     keys: Res<ButtonInput<KeyCode>>,
     mut progress: ResMut<Progress>,
-    mut players: Query<&mut Transform, With<Player>>,
-    mut shards: Query<&mut Visibility, (With<Shard>, Without<Player>)>,
+    mut mode: ResMut<Mode>,
+    mut players: Query<(&mut Transform, &mut Visibility), (With<Player>, Without<Car>)>,
+    mut cars: Query<(&mut Transform, &mut Car), Without<Player>>,
+    mut shards: Query<&mut Visibility, (With<Shard>, Without<Player>, Without<Car>)>,
 ) {
     if !keys.just_pressed(KeyCode::KeyR) {
         return;
     }
 
     progress.collected = 0;
-    progress.message = String::from("Collect the five gold shards.");
+    progress.message = String::from("Collect the five gold shards. There is a car.");
+    *mode = Mode::OnFoot;
 
     for mut visibility in &mut shards {
         *visibility = Visibility::Visible;
     }
 
-    if let Ok(mut transform) = players.single_mut() {
+    if let Ok((mut transform, mut visibility)) = players.single_mut() {
         transform.translation = Vec3::new(0.0, PLAYER_HEIGHT * 0.5, 0.0);
+        *visibility = Visibility::Visible;
+    }
+
+    if let Ok((mut transform, mut car)) = cars.single_mut() {
+        transform.translation = CAR_START;
+        transform.rotation = Quat::IDENTITY;
+        car.speed = 0.0;
+        car.heading = 0.0;
     }
 }
