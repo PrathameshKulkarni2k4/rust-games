@@ -30,10 +30,14 @@ use crate::shared::{GameSet, Mode};
 pub enum Slot {
     Hips,
     Torso,
+    Neck,
     Head,
+    Hair,
+    Eye(usize),
     ArmUpper(usize),
     ArmLower(usize),
-    Hand(usize),
+    Palm(usize),
+    Thumb(usize),
     LegUpper(usize),
     LegLower(usize),
     Foot(usize),
@@ -76,6 +80,8 @@ const BEND_MARGIN: f32 = 0.015;
 /// this the foot box is centred on the ground and the character stands 6 cm into
 /// it - which is exactly what was happening.
 const ANKLE_HEIGHT: f32 = 0.06;
+/// Length of the foot, used to work out how far the ankle rises on toe-off.
+const FOOT_LENGTH: f32 = 0.26;
 /// Never let the pelvis sink below this, or the run reads as a crouch.
 const PELVIS_MIN: f32 = 0.78;
 
@@ -147,6 +153,30 @@ fn hip_for(z: f32) -> f32 {
     (LEG * LEG - z * z).max(0.0).sqrt() - BEND_MARGIN
 }
 
+/// Ankle pitch through the cycle, in radians. Negative is toes up (heel strike),
+/// positive is heel up (toe-off). The foot pivots on the ball, so the ankle rises
+/// as the heel lifts - which is the joint that was missing.
+fn foot_pitch(p: f32, duty: f32) -> f32 {
+    const PLANT: f32 = 0.08;
+    const LIFT: f32 = 0.22;
+    const HEEL_STRIKE: f32 = -0.35;
+    const HEEL_LIFT: f32 = 0.96;
+
+    if p < duty {
+        if p < PLANT {
+            HEEL_STRIKE * (1.0 - p / PLANT)
+        } else if p > duty - LIFT {
+            let t = (p - (duty - LIFT)) / LIFT;
+            HEEL_LIFT * t
+        } else {
+            0.0
+        }
+    } else {
+        let t = (p - duty) / (1.0 - duty);
+        HEEL_LIFT * (1.0 - t) + HEEL_STRIKE * t
+    }
+}
+
 /// Where the foot is, relative to the hip, for a point in the cycle.
 /// Returns (forward offset, height above the ground).
 /// `front` is how far ahead of the pelvis the foot lands, `back` how far it
@@ -212,18 +242,19 @@ pub fn animate_character(
     let moving = (gait.speed / WALK_SPEED).clamp(0.0, 1.0);
 
     // --- solve both legs before placing anything, because the pelvis depends on them
-    let mut legs = [(0.0f32, 0.0f32, false); 2];
+    let mut legs = [(0.0f32, 0.0f32, 0.0f32, false); 2];
     for (side, leg) in legs.iter_mut().enumerate() {
         let p = (gait.phase + if side == 0 { 0.0 } else { 0.5 }) % 1.0;
         let (z, lift) = foot_path(p, front, back, params.duty, params.step_height);
-        *leg = (z, lift, p < params.duty);
+        let pitch = foot_pitch(p, params.duty);
+        *leg = (z, lift, pitch, p < params.duty);
     }
 
     // The pelvis is limited only by the legs that are actually carrying weight.
     // Letting a swinging leg pull it down cost up to 6.8 cm of extra bob.
     let mut pelvis = f32::MAX;
     let mut carrying = false;
-    for (z, _, stance) in legs.iter() {
+    for (z, _, _, stance) in legs.iter() {
         if *stance {
             carrying = true;
             pelvis = pelvis.min(hip_for(*z));
@@ -283,6 +314,24 @@ pub fn animate_character(
                     .with_rotation(Quat::from_rotation_y(twist) * lean_rotation)
             }
 
+            Slot::Neck => Transform::from_translation(
+                spine + lean_rotation * Vec3::new(0.0, 0.50, 0.0),
+            )
+            .with_rotation(lean_rotation),
+
+            Slot::Hair => Transform::from_translation(
+                head_centre + lean_rotation * Vec3::new(0.0, 0.035, 0.018),
+            )
+            .with_rotation(lean_rotation),
+
+            Slot::Eye(side) => {
+                let sign = if side == 0 { 1.0 } else { -1.0 };
+                Transform::from_translation(
+                    head_centre + lean_rotation * Vec3::new(sign * 0.042, 0.012, -0.095),
+                )
+                .with_rotation(lean_rotation)
+            }
+
             Slot::Head => {
                 // close to level: it leans with the spine only part of the way,
                 // which is what keeps a runner looking ahead
@@ -290,7 +339,7 @@ pub fn animate_character(
                     .with_rotation(lean_rotation * Quat::from_rotation_x(-params.lean * 0.55))
             }
 
-            Slot::ArmUpper(side) | Slot::ArmLower(side) | Slot::Hand(side) => {
+            Slot::ArmUpper(side) | Slot::ArmLower(side) | Slot::Palm(side) | Slot::Thumb(side) => {
                 let sign = if side == 0 { 1.0 } else { -1.0 };
                 // Contralateral: the arm swings with the leg on the OTHER side.
                 // Driving it from that leg's actual foot position also keeps the
@@ -325,17 +374,28 @@ pub fn animate_character(
                         // the hand belongs at the END of the forearm. Placing it from
                         // the shoulder is why it floated away from the arm.
                         let hand = elbow + swing(Vec3::new(0.0, -LOWER_ARM, 0.0), fore_angle);
-                        Transform::from_translation(hand)
+
+                        if matches!(part.slot, Slot::Thumb(_)) {
+                            // a thumb is the difference between a hand and a stump
+                            Transform::from_translation(
+                                hand + lean_rotation * Vec3::new(sign * 0.042, 0.015, -0.012),
+                            )
                             .with_rotation(Quat::from_rotation_x(fore_angle))
+                        } else {
+                            Transform::from_translation(hand)
+                                .with_rotation(Quat::from_rotation_x(fore_angle))
+                        }
                     }
                 }
             }
 
             Slot::LegUpper(side) | Slot::LegLower(side) | Slot::Foot(side) => {
                 let sign = if side == 0 { 1.0 } else { -1.0 };
-                let (foot_z, foot_lift, _) = legs[side.min(1)];
-                // solve for the ankle, one ankle-height above the sole
-                let ankle_target = foot_lift + ANKLE_HEIGHT;
+                let (foot_z, foot_lift, pitch, _) = legs[side.min(1)];
+                // Pivoting on the ball lifts the ankle as the heel comes up, which
+                // is what buys a runner the extra reach a flat foot cannot.
+                let ankle_rise = (FOOT_LENGTH * 0.5 * pitch.sin()).max(0.0);
+                let ankle_target = foot_lift + ANKLE_HEIGHT + ankle_rise;
                 let (thigh_angle, knee_bend) = solve_leg(foot_z, ankle_target - pelvis);
 
                 let pivot = Vec3::new(sign * 0.10 + sway, pelvis + root, 0.0);
@@ -360,7 +420,10 @@ pub fn animate_character(
                         Transform::from_translation(
                             ankle + Vec3::new(0.0, -ANKLE_HEIGHT * 0.5, -0.04),
                         )
-                        .with_rotation(Quat::from_rotation_y(-sign * 0.10))
+                        .with_rotation(
+                            Quat::from_rotation_y(-sign * 0.10)
+                                * Quat::from_rotation_x(pitch),
+                        )
                     }
                 }
             }

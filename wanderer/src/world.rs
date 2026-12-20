@@ -259,6 +259,16 @@ fn spawn_character(
         perceptual_roughness: 0.9,
         ..default()
     });
+    let hair = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.12, 0.09, 0.07),
+        perceptual_roughness: 0.75,
+        ..default()
+    });
+    let eyes = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.05, 0.05, 0.06),
+        perceptual_roughness: 0.25,
+        ..default()
+    });
 
     let hip_mesh = meshes.add(Cuboid::new(0.32, 0.18, 0.20));
     let torso_mesh = meshes.add(Cuboid::new(0.44, 0.56, 0.24));
@@ -268,7 +278,11 @@ fn spawn_character(
     // otherwise the limbs are 12-14 cm too long and the feet sink.
     let upper_arm_mesh = meshes.add(Capsule3d::new(0.052, 0.28 - 2.0 * 0.052));
     let lower_arm_mesh = meshes.add(Capsule3d::new(0.046, 0.26 - 2.0 * 0.046));
-    let hand_mesh = meshes.add(Sphere::new(0.05));
+    let neck_mesh = meshes.add(Cylinder::new(0.048, 0.09));
+    let hair_mesh = meshes.add(Sphere::new(0.122));
+    let eye_mesh = meshes.add(Sphere::new(0.021));
+    let palm_mesh = meshes.add(Cuboid::new(0.068, 0.10, 0.034));
+    let thumb_mesh = meshes.add(Cuboid::new(0.026, 0.052, 0.026));
     let thigh_mesh = meshes.add(Capsule3d::new(0.072, 0.49 - 2.0 * 0.072));
     let shin_mesh = meshes.add(Capsule3d::new(0.058, 0.46 - 2.0 * 0.058));
     let foot_mesh = meshes.add(Cuboid::new(0.10, 0.06, 0.26));
@@ -287,12 +301,17 @@ fn spawn_character(
 
     spawn(crate::character::Slot::Hips, hip_mesh.clone(), trousers.clone());
     spawn(crate::character::Slot::Torso, torso_mesh, shirt.clone());
+    spawn(crate::character::Slot::Neck, neck_mesh, skin.clone());
     spawn(crate::character::Slot::Head, head_mesh, skin.clone());
+    spawn(crate::character::Slot::Hair, hair_mesh, hair);
+    spawn(crate::character::Slot::Eye(0), eye_mesh.clone(), eyes.clone());
+    spawn(crate::character::Slot::Eye(1), eye_mesh, eyes);
 
     for side in 0..2 {
         spawn(crate::character::Slot::ArmUpper(side), upper_arm_mesh.clone(), shirt.clone());
         spawn(crate::character::Slot::ArmLower(side), lower_arm_mesh.clone(), skin.clone());
-        spawn(crate::character::Slot::Hand(side), hand_mesh.clone(), skin.clone());
+        spawn(crate::character::Slot::Palm(side), palm_mesh.clone(), skin.clone());
+        spawn(crate::character::Slot::Thumb(side), thumb_mesh.clone(), skin.clone());
         spawn(crate::character::Slot::LegUpper(side), thigh_mesh.clone(), trousers.clone());
         spawn(crate::character::Slot::LegLower(side), shin_mesh.clone(), trousers.clone());
         spawn(crate::character::Slot::Foot(side), foot_mesh.clone(), shoes.clone());
