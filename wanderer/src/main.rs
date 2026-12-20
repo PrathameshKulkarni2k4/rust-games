@@ -1,11 +1,11 @@
-//! WANDERER — third-person 3D slice in Bevy 0.20, now with a car.
+//! WANDERER — third-person 3D slice in Bevy 0.20. Now a city.
 //!
-//! Walk around, jump, collect shards — then press F next to the blue car, and the
-//! game changes shape: throttle, steering, a chase camera that pulls back, and a
-//! speed readout. Press F again to get out.
+//! A grid of blocks with roads between them, buildings you cannot drive through,
+//! a car you can get into, and five shards scattered along the streets.
 //!
-//! No models, no textures: every object is a cuboid with a colour. What's real is
-//! the camera rig, the driving feel, and the collision.
+//! No models, no textures: every object is a cuboid with a colour. The city is
+//! generated from a fixed seed at startup, so it is the same place every run —
+//! change the seed and you get a different one.
 //!
 //! Controls:  WASD walk / drive,  SPACE jump,  F enter or leave the car,  R reset.
 //!
@@ -13,6 +13,8 @@
 
 use bevy::prelude::*;
 use bevy::text::FontSize;
+
+// ------------------------------------------------------------------- tuning
 
 const WALK_SPEED: f32 = 7.0;
 const JUMP_SPEED: f32 = 8.5;
@@ -26,7 +28,7 @@ const CAM_BACK_DRIVE: f32 = 12.5;
 const CAM_UP_DRIVE: f32 = 6.0;
 const CAM_LAG_DRIVE: f32 = 3.5;
 
-const PICKUP_RADIUS: f32 = 1.4;
+const PICKUP_RADIUS: f32 = 1.8;
 const ENTER_RADIUS: f32 = 3.5;
 
 const CAR_ACCEL: f32 = 16.0;
@@ -35,7 +37,29 @@ const CAR_DRAG: f32 = 3.2;
 const CAR_MAX_FORWARD: f32 = 26.0;
 const CAR_MAX_REVERSE: f32 = 9.0;
 const CAR_TURN: f32 = 1.5;
-const CAR_HALF: f32 = 1.1;
+
+// The city grid: BLOCKS_PER_SIDE squares of pavement, ROAD wide streets between.
+const BLOCKS_PER_SIDE: i32 = 5;
+const BLOCK: f32 = 22.0;
+const ROAD: f32 = 9.0;
+const PITCH: f32 = BLOCK + ROAD;
+const WORLD_HALF: f32 = 86.0;
+const GROUND_SIZE: f32 = 190.0;
+
+const SEED: u64 = 0x9E37_79B9_7F4A_7C15;
+
+const PLAYER_START: Vec3 = Vec3::new(15.5, PLAYER_HEIGHT * 0.5, 0.0);
+const CAR_START: Vec3 = Vec3::new(15.5, 1.0, 7.0);
+
+const SHARD_SPOTS: [Vec3; 5] = [
+    Vec3::new(15.5, 1.0, -20.0),
+    Vec3::new(-15.5, 1.0, 15.0),
+    Vec3::new(46.5, 1.0, -31.0),
+    Vec3::new(-46.5, 1.0, 31.0),
+    Vec3::new(0.0, 1.0, -46.5),
+];
+
+// ---------------------------------------------------------------- components
 
 #[derive(Component)]
 struct Player {
@@ -76,28 +100,24 @@ struct Progress {
     message: String,
 }
 
-/// Where every box in the courtyard sits: (centre, half-extent).
-const BLOCKS: [(Vec3, Vec3); 9] = [
-    (Vec3::new(6.0, 1.0, -4.0), Vec3::new(1.0, 1.0, 1.0)),
-    (Vec3::new(-7.0, 1.5, -6.0), Vec3::new(1.5, 1.5, 1.5)),
-    (Vec3::new(3.0, 0.6, 7.0), Vec3::new(2.0, 0.6, 2.0)),
-    (Vec3::new(-4.0, 2.0, 2.0), Vec3::new(1.0, 2.0, 1.0)),
-    (Vec3::new(9.0, 1.2, 5.0), Vec3::new(1.2, 1.2, 1.2)),
-    (Vec3::new(-10.0, 0.8, 4.0), Vec3::new(2.5, 0.8, 1.0)),
-    (Vec3::new(0.0, 3.0, -10.0), Vec3::new(3.0, 3.0, 0.6)),
-    (Vec3::new(12.0, 2.0, -1.0), Vec3::new(0.8, 2.0, 3.0)),
-    (Vec3::new(-2.0, 0.5, -3.0), Vec3::new(0.7, 0.5, 0.7)),
-];
+/// A tiny deterministic generator, so the city needs no `rand` crate.
+struct Rng(u64);
 
-const SHARDS: [Vec3; 5] = [
-    Vec3::new(8.0, 1.0, -9.0),
-    Vec3::new(-12.0, 1.0, -8.0),
-    Vec3::new(13.0, 1.0, 9.0),
-    Vec3::new(-9.0, 1.0, 11.0),
-    Vec3::new(0.0, 1.0, 14.0),
-];
+impl Rng {
+    fn next(&mut self) -> f32 {
+        self.0 = self
+            .0
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        ((self.0 >> 40) as f32) / 16_777_216.0
+    }
 
-const CAR_START: Vec3 = Vec3::new(4.0, 1.0, 3.0);
+    fn range(&mut self, low: f32, high: f32) -> f32 {
+        low + self.next() * (high - low)
+    }
+}
+
+// ---------------------------------------------------------------------- main
 
 fn main() {
     App::new()
@@ -113,13 +133,14 @@ fn main() {
         .insert_resource(Mode::OnFoot)
         .insert_resource(Progress {
             collected: 0,
-            total: SHARDS.len() as u32,
-            message: String::from("Collect the five gold shards. There is a car."),
+            total: SHARD_SPOTS.len() as u32,
+            message: String::from("Five shards, somewhere in the city. There is a car."),
         })
         .add_systems(Startup, setup)
         .add_systems(Update, enter_or_leave_car)
         .add_systems(Update, walk.run_if(on_foot))
         .add_systems(Update, drive.run_if(driving))
+        .add_systems(Update, seat_player_in_car.run_if(driving))
         .add_systems(
             Update,
             (
@@ -143,46 +164,112 @@ fn driving(mode: Res<Mode>) -> bool {
     *mode == Mode::Driving
 }
 
+// --------------------------------------------------------------------- setup
+
 fn setup(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
-    // ---- ground
+    // One unit cube, scaled per entity. Cheaper than a mesh per building.
+    let cube = meshes.add(Cuboid::new(1.0, 1.0, 1.0));
+
+    let asphalt = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.16, 0.16, 0.18),
+        ..default()
+    });
+    let pavement = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.42, 0.42, 0.44),
+        ..default()
+    });
+    let concrete = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.62, 0.60, 0.55),
+        ..default()
+    });
+    let brick = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.48, 0.32, 0.26),
+        ..default()
+    });
+    let glass = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.30, 0.42, 0.55),
+        metallic: 0.4,
+        perceptual_roughness: 0.2,
+        ..default()
+    });
+
+    // ---- road surface: the whole world is asphalt, blocks sit on top of it
     commands.spawn((
-        Mesh3d(meshes.add(Cuboid::new(70.0, 0.4, 70.0))),
-        MeshMaterial3d(materials.add(StandardMaterial {
-            base_color: Color::srgb(0.32, 0.45, 0.30),
-            ..default()
-        })),
-        Transform::from_xyz(0.0, -0.2, 0.0),
+        Mesh3d(cube.clone()),
+        MeshMaterial3d(asphalt),
+        Transform::from_xyz(0.0, -0.25, 0.0).with_scale(Vec3::new(
+            GROUND_SIZE,
+            0.5,
+            GROUND_SIZE,
+        )),
     ));
 
-    // ---- courtyard boxes
-    for (index, (centre, half)) in BLOCKS.iter().enumerate() {
-        let shade = 0.35 + (index as f32 % 4.0) * 0.07;
-        commands.spawn((
-            Mesh3d(meshes.add(Cuboid::new(half.x * 2.0, half.y * 2.0, half.z * 2.0))),
-            MeshMaterial3d(materials.add(StandardMaterial {
-                base_color: Color::srgb(shade, shade * 0.85, shade * 0.6),
-                ..default()
-            })),
-            Transform::from_translation(*centre),
-            Obstacle { half: *half },
-        ));
+    // ---- the grid
+    let mut rng = Rng(SEED);
+    let half = (BLOCKS_PER_SIDE - 1) as f32 / 2.0;
+
+    for gx in 0..BLOCKS_PER_SIDE {
+        for gz in 0..BLOCKS_PER_SIDE {
+            let centre_x = (gx as f32 - half) * PITCH;
+            let centre_z = (gz as f32 - half) * PITCH;
+
+            // pavement slab
+            commands.spawn((
+                Mesh3d(cube.clone()),
+                MeshMaterial3d(pavement.clone()),
+                Transform::from_xyz(centre_x, 0.0, centre_z).with_scale(Vec3::new(
+                    BLOCK,
+                    0.3,
+                    BLOCK,
+                )),
+            ));
+
+            // two or three buildings per block
+            let count = if rng.next() < 0.45 { 3 } else { 2 };
+            for _ in 0..count {
+                let width = rng.range(5.0, 9.0);
+                let depth = rng.range(5.0, 9.0);
+                let height = rng.range(7.0, 30.0);
+                let offset = BLOCK * 0.5 - 4.5;
+
+                let x = centre_x + rng.range(-offset, offset);
+                let z = centre_z + rng.range(-offset, offset);
+
+                let material = match (rng.next() * 3.0) as i32 {
+                    0 => concrete.clone(),
+                    1 => brick.clone(),
+                    _ => glass.clone(),
+                };
+
+                commands.spawn((
+                    Mesh3d(cube.clone()),
+                    MeshMaterial3d(material),
+                    Transform::from_xyz(x, height * 0.5, z).with_scale(Vec3::new(
+                        width, height, depth,
+                    )),
+                    Obstacle {
+                        half: Vec3::new(width * 0.5, height * 0.5, depth * 0.5),
+                    },
+                ));
+            }
+        }
     }
 
     // ---- shards
-    for position in SHARDS.iter() {
+    for position in SHARD_SPOTS.iter() {
         commands.spawn((
-            Mesh3d(meshes.add(Cuboid::new(0.45, 0.9, 0.45))),
+            Mesh3d(cube.clone()),
             MeshMaterial3d(materials.add(StandardMaterial {
                 base_color: Color::srgb(1.0, 0.78, 0.15),
-                metallic: 0.6,
-                perceptual_roughness: 0.25,
+                metallic: 0.7,
+                perceptual_roughness: 0.2,
                 ..default()
             })),
-            Transform::from_translation(*position),
+            Transform::from_translation(*position).with_scale(Vec3::new(0.45, 0.9, 0.45)),
             Visibility::Visible,
             Shard,
         ));
@@ -190,14 +277,14 @@ fn setup(
 
     // ---- the car
     commands.spawn((
-        Mesh3d(meshes.add(Cuboid::new(CAR_HALF * 2.0, 1.0, CAR_HALF * 2.6))),
+        Mesh3d(cube.clone()),
         MeshMaterial3d(materials.add(StandardMaterial {
             base_color: Color::srgb(0.16, 0.38, 0.85),
-            metallic: 0.5,
-            perceptual_roughness: 0.35,
+            metallic: 0.6,
+            perceptual_roughness: 0.3,
             ..default()
         })),
-        Transform::from_translation(CAR_START),
+        Transform::from_translation(CAR_START).with_scale(Vec3::new(2.2, 1.0, 2.9)),
         Visibility::Visible,
         Car {
             speed: 0.0,
@@ -207,12 +294,16 @@ fn setup(
 
     // ---- player
     commands.spawn((
-        Mesh3d(meshes.add(Cuboid::new(PLAYER_HALF * 2.0, PLAYER_HEIGHT, PLAYER_HALF * 2.0))),
+        Mesh3d(cube.clone()),
         MeshMaterial3d(materials.add(StandardMaterial {
             base_color: Color::srgb(0.85, 0.20, 0.22),
             ..default()
         })),
-        Transform::from_xyz(0.0, PLAYER_HEIGHT * 0.5, 0.0),
+        Transform::from_translation(PLAYER_START).with_scale(Vec3::new(
+            PLAYER_HALF * 2.0,
+            PLAYER_HEIGHT,
+            PLAYER_HALF * 2.0,
+        )),
         Visibility::Visible,
         Player {
             velocity_y: 0.0,
@@ -226,14 +317,15 @@ fn setup(
             illuminance: 14_000.0,
             ..default()
         },
-        Transform::from_xyz(12.0, 20.0, 8.0).looking_at(Vec3::ZERO, Vec3::Y),
+        Transform::from_xyz(30.0, 60.0, 20.0).looking_at(Vec3::ZERO, Vec3::Y),
     ));
-    commands.spawn((PointLight::default(), Transform::from_xyz(-8.0, 9.0, -8.0)));
+    commands.spawn((PointLight::default(), Transform::from_xyz(0.0, 25.0, 0.0)));
 
     // ---- camera
     commands.spawn((
         Camera3d::default(),
-        Transform::from_translation(CAM_OFFSET_WALK).looking_at(Vec3::Y, Vec3::Y),
+        Transform::from_translation(PLAYER_START + CAM_OFFSET_WALK)
+            .looking_at(PLAYER_START, Vec3::Y),
         ThirdPersonCamera,
     ));
 
@@ -254,6 +346,8 @@ fn setup(
         Hud,
     ));
 }
+
+// -------------------------------------------------------------------- systems
 
 fn walk(
     keys: Res<ButtonInput<KeyCode>>,
@@ -295,12 +389,10 @@ fn walk(
         player.grounded = false;
     }
 
-    transform.translation.x = transform.translation.x.clamp(-33.0, 33.0);
-    transform.translation.z = transform.translation.z.clamp(-33.0, 33.0);
+    transform.translation.x = transform.translation.x.clamp(-WORLD_HALF, WORLD_HALF);
+    transform.translation.z = transform.translation.z.clamp(-WORLD_HALF, WORLD_HALF);
 }
 
-/// Driving: throttle, brake, steering that only bites when you are moving, and
-/// a lateral-free model — the car always travels the way it is pointing.
 fn drive(
     keys: Res<ButtonInput<KeyCode>>,
     time: Res<Time>,
@@ -324,7 +416,6 @@ fn drive(
     } else if throttle < 0.0 {
         car.speed -= CAR_BRAKE * dt;
     } else {
-        // engine braking, never quite reaching zero in one frame
         let drag = CAR_DRAG * dt;
         if car.speed > drag {
             car.speed -= drag;
@@ -336,7 +427,6 @@ fn drive(
     }
     car.speed = car.speed.clamp(-CAR_MAX_REVERSE, CAR_MAX_FORWARD);
 
-    // steering scales with speed: parked cars do not spin on the spot
     let mut steer = 0.0;
     if keys.pressed(KeyCode::KeyA) || keys.pressed(KeyCode::ArrowLeft) {
         steer += 1.0;
@@ -352,8 +442,22 @@ fn drive(
     transform.rotation = rotation;
     transform.translation += forward * car.speed * dt;
 
-    transform.translation.x = transform.translation.x.clamp(-33.0, 33.0);
-    transform.translation.z = transform.translation.z.clamp(-33.0, 33.0);
+    transform.translation.x = transform.translation.x.clamp(-WORLD_HALF, WORLD_HALF);
+    transform.translation.z = transform.translation.z.clamp(-WORLD_HALF, WORLD_HALF);
+}
+
+/// Keep the (hidden) body with the car, so shards are collected while driving.
+fn seat_player_in_car(
+    cars: Query<&Transform, (With<Car>, Without<Player>)>,
+    mut players: Query<&mut Transform, (With<Player>, Without<Car>)>,
+) {
+    let Ok(car) = cars.single() else {
+        return;
+    };
+    let Ok(mut player) = players.single_mut() else {
+        return;
+    };
+    player.translation = car.translation;
 }
 
 fn enter_or_leave_car(
@@ -370,7 +474,7 @@ fn enter_or_leave_car(
     let Ok((mut player, mut player_visible)) = players.single_mut() else {
         return;
     };
-    let Ok((mut car_transform, mut car)) = cars.single_mut() else {
+    let Ok((car_transform, mut car)) = cars.single_mut() else {
         return;
     };
 
@@ -389,7 +493,7 @@ fn enter_or_leave_car(
             car.speed = 0.0;
             let rotation = Quat::from_rotation_y(car.heading);
             let right = rotation * Vec3::X;
-            player.translation = car_transform.translation + right * 2.2 + Vec3::Y * 0.6;
+            player.translation = car_transform.translation + right * 2.4 + Vec3::Y * 0.6;
             progress.message = String::from("Out of the car.");
         }
     }
@@ -411,26 +515,26 @@ fn apply_gravity(time: Res<Time>, mut players: Query<(&mut Transform, &mut Playe
     }
 }
 
-/// Push whoever is moving out of any box they have walked or driven into,
-/// resolving along the shallowest axis so it reads as a wall, not a shove.
+/// Push any moving body out of any building it is inside, along the shallowest
+/// axis, so walls read as walls instead of shoving you sideways.
 fn collide(
     mut bodies: Query<&mut Transform, (Without<Obstacle>, Or<(With<Player>, With<Car>)>)>,
     obstacles: Query<(&Transform, &Obstacle), (Without<Player>, Without<Car>)>,
 ) {
     for mut body in &mut bodies {
-        let radius = PLAYER_HALF;
         for (transform, obstacle) in &obstacles {
             let centre = transform.translation;
             let half = obstacle.half;
 
-            if body.translation.y - PLAYER_HEIGHT * 0.5 > centre.y + half.y - 0.1 {
+            // if the body is above the roof, it is not colliding
+            if body.translation.y - PLAYER_HEIGHT * 0.5 > centre.y + half.y {
                 continue;
             }
 
             let dx = body.translation.x - centre.x;
             let dz = body.translation.z - centre.z;
-            let overlap_x = half.x + radius - dx.abs();
-            let overlap_z = half.z + radius - dz.abs();
+            let overlap_x = half.x + PLAYER_HALF - dx.abs();
+            let overlap_z = half.z + PLAYER_HALF - dz.abs();
 
             if overlap_x > 0.0 && overlap_z > 0.0 {
                 if overlap_x < overlap_z {
@@ -466,7 +570,7 @@ fn collect_shards(
             *visibility = Visibility::Hidden;
             progress.collected += 1;
             progress.message = if progress.collected >= progress.total {
-                String::from("All five found. Press R to run it again.")
+                String::from("All five found. Press R to drive it again.")
             } else {
                 format!("Shard {} of {}.", progress.collected, progress.total)
             };
@@ -474,13 +578,11 @@ fn collect_shards(
     }
 }
 
-/// The rig: close behind on foot, pulled back and higher when driving, and it
-/// eases rather than snaps so speed reads as weight.
 fn follow_camera(
     mode: Res<Mode>,
     time: Res<Time>,
     players: Query<&Transform, (With<Player>, Without<ThirdPersonCamera>, Without<Car>)>,
-    cars: Query<(&Transform, &Car), Without<ThirdPersonCamera>>,
+    cars: Query<(&Transform, &Car), (Without<ThirdPersonCamera>, Without<Player>)>,
     mut cameras: Query<&mut Transform, (With<ThirdPersonCamera>, Without<Player>, Without<Car>)>,
 ) {
     let Ok(mut camera) = cameras.single_mut() else {
@@ -506,9 +608,7 @@ fn follow_camera(
             let behind = rotation * Vec3::Z;
             (
                 car_transform.translation,
-                car_transform.translation
-                    + behind * CAM_BACK_DRIVE
-                    + Vec3::Y * CAM_UP_DRIVE,
+                car_transform.translation + behind * CAM_BACK_DRIVE + Vec3::Y * CAM_UP_DRIVE,
                 CAM_LAG_DRIVE,
             )
         }
@@ -558,7 +658,7 @@ fn reset(
     }
 
     progress.collected = 0;
-    progress.message = String::from("Collect the five gold shards. There is a car.");
+    progress.message = String::from("Five shards, somewhere in the city. There is a car.");
     *mode = Mode::OnFoot;
 
     for mut visibility in &mut shards {
@@ -566,7 +666,7 @@ fn reset(
     }
 
     if let Ok((mut transform, mut visibility)) = players.single_mut() {
-        transform.translation = Vec3::new(0.0, PLAYER_HEIGHT * 0.5, 0.0);
+        transform.translation = PLAYER_START;
         *visibility = Visibility::Visible;
     }
 

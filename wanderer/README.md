@@ -1,8 +1,8 @@
 # WANDERER
 
-A third-person 3D slice in Rust + Bevy 0.20, with a car you can get into and drive.
-Walk, jump, collect five gold shards — then press `F` beside the blue car and the
-game changes shape.
+A third-person 3D slice in Rust + Bevy 0.20, set in a generated city, with a car
+you can get into and drive. Walk, jump, collect five gold shards — then press `F`
+beside the blue car and the game changes shape.
 
 No models, no textures, no animation — every object is a cuboid with a colour.
 What's real here is the **camera rig**, because that's what makes a game feel
@@ -42,6 +42,19 @@ Needs Rust 1.97.1+. First build compiles Bevy: 5–15 minutes.
 | `enter_or_leave_car` | `F` within 3.5 units, hides the body, seats you in |
 | `follow_camera` | the rig described above, pulled back to 12.5 units when driving |
 | `spin_shards` | shards rotate so they read as pickups, not scenery |
+| `seat_player_in_car` | keeps the hidden body with the car, so you collect shards while driving |
+
+## The city
+
+`setup` builds it from a fixed seed (`SEED`), so it's the same place every run.
+Change the seed and you get a different city.
+
+- a 5×5 grid of pavement blocks, 22 units square, with 9-unit roads between them
+- 60 buildings, 7–30 units tall, in three materials
+- every building is an `Obstacle`, so both the body and the car collide with it
+- one unit cube mesh, scaled per entity — 100+ objects, one mesh
+
+The generator is a one-line LCG, so there's still no `rand` crate.
 
 ## What's missing (be honest about this)
 
