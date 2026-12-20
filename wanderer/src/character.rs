@@ -225,6 +225,9 @@ pub fn animate_character(
         0.0
     };
 
+    // parts are authored from the feet up; the body's origin is its middle
+    let root = -PLAYER_HEIGHT * 0.5;
+
     // One spine frame, shared by everything above the pelvis: when the pelvis
     // drops during a run, the shoulders and head drop with it instead of staying
     // at a fixed height and tearing away from the body.
@@ -237,7 +240,6 @@ pub fn animate_character(
     let yaw = player.rotation.to_euler(EulerRot::YXZ).0;
     let body = Quat::from_rotation_y(yaw);
     let origin = player.translation;
-    let root = -PLAYER_HEIGHT * 0.5;
     let on_foot = *mode == Mode::OnFoot;
 
     for (part, mut transform, mut visibility) in &mut parts {
