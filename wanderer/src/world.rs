@@ -152,36 +152,37 @@ fn spawn_street_furniture(
 
             for side in [-6.4f32, 6.4] {
                 for (x, z) in [(*line + side, along), (along, *line + side)] {
-                if !on_pavement(x, z) || !clear_of_buildings(x, z) {
-                    continue;
-                }
+                    if !on_pavement(x, z) || !clear_of_buildings(x, z) {
+                        continue;
+                    }
 
-                commands.spawn((
-                    Mesh3d(pole_mesh.clone()),
-                    MeshMaterial3d(art.lamp_metal.clone()),
-                    Transform::from_xyz(x, 2.0, z).with_scale(Vec3::new(0.16, 4.0, 0.16)),
-                    CityEntity,
-                ));
-                commands.spawn((
-                    Mesh3d(head_mesh.clone()),
-                    MeshMaterial3d(art.lamp_glass.clone()),
-                    Transform::from_xyz(x, 4.15, z).with_scale(Vec3::new(0.34, 0.3, 0.34)),
-                    CityEntity,
-                ));
-
-                // only some lamps cast light: a hundred point lights would cost
-                // more than they add
-                index += 1;
-                if index % 4 == 0 {
                     commands.spawn((
-                        PointLight {
-                            intensity: 900_000.0,
-                            range: 30.0,
-                            ..default()
-                        },
-                        Transform::from_xyz(x, 3.8, z),
+                        Mesh3d(pole_mesh.clone()),
+                        MeshMaterial3d(art.lamp_metal.clone()),
+                        Transform::from_xyz(x, 2.0, z).with_scale(Vec3::new(0.16, 4.0, 0.16)),
                         CityEntity,
                     ));
+                    commands.spawn((
+                        Mesh3d(head_mesh.clone()),
+                        MeshMaterial3d(art.lamp_glass.clone()),
+                        Transform::from_xyz(x, 4.15, z).with_scale(Vec3::new(0.34, 0.3, 0.34)),
+                        CityEntity,
+                    ));
+
+                    // only some lamps cast light: a hundred point lights would
+                    // cost more than they add
+                    index += 1;
+                    if index % 4 == 0 {
+                        commands.spawn((
+                            PointLight {
+                                intensity: 900_000.0,
+                                range: 30.0,
+                                ..default()
+                            },
+                            Transform::from_xyz(x, 3.8, z),
+                            CityEntity,
+                        ));
+                    }
                 }
             }
         }
