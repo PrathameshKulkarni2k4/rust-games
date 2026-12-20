@@ -1,0 +1,62 @@
+# WANDERER
+
+A third-person 3D slice in Rust + Bevy 0.20. Walk, jump, bump into boxes, collect
+five gold shards.
+
+No models, no textures, no animation — every object is a cuboid with a colour.
+What's real here is the **camera rig**, because that's what makes a game feel
+third-person rather than "a 3D scene you're floating over":
+
+- the camera sits 8.5 units behind and 4.2 above you
+- it eases toward you each frame instead of snapping (lerp, not teleport)
+- it always looks slightly above your centre, so your character sits low in frame
+- it never rotates with you — you turn, it trails
+
+## Controls
+
+| Key | Action |
+|---|---|
+| `WASD` / arrows | walk (world axes) |
+| `Space` | jump |
+| `R` | reset position and shards |
+
+## Run it
+
+```
+cargo run
+```
+
+Needs Rust 1.97.1+. First build compiles Bevy: 5–15 minutes.
+
+## What's actually implemented
+
+| System | What it does |
+|---|---|
+| `walk` | camera-relative-free movement, turns the body toward travel, clamps to the courtyard |
+| `apply_gravity` | vertical velocity, floor at half the body height |
+| `collide` | AABB push-out against every box, resolved on the shallowest axis |
+| `collect_shards` | distance check, hides the shard, counts progress |
+| `follow_camera` | the rig described above |
+| `spin_shards` | shards rotate so they read as pickups, not scenery |
+
+## What's missing (be honest about this)
+
+This is a **skeleton**, not a game. What it does not have:
+
+- **Character models and animation** — the single biggest gap. A third-person
+  game is mostly watching a character move; a box can't sell that. A rigged glTF
+  model plus Bevy's animation player is the next real step, and it needs art.
+- **Terrain** — one flat plane. Real games need height, slopes, stairs.
+- **Physics** — hand-rolled AABB only. No slopes, no ramps, no ragdolls. `avian3d`
+  or `rapier3d` is the drop-in answer.
+- **Camera collision** — the camera will clip through boxes.
+- **Sound, UI beyond a text line, save files.**
+
+## Honest scale
+
+A Horizon-scale game is a studio, years, and a few hundred people. A *finished*
+small 3D game by one developer is realistically 2–4 months from here, and most of
+that is art and animation, not code.
+
+The useful thing this slice proves: the camera, the lighting and the movement
+already feel like a 3D game with zero assets. Everything above it is content.

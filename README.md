@@ -6,12 +6,13 @@ earns something better.
 | Project | What it is | Status |
 |---|---|---|
 | [`lamplighter/`](lamplighter) | Top-down roguelike where light is currency you spend to buy ground | P0 vertical slice — playable |
-| [`docs/LAMPLIGHTER_PLAN.md`](docs/LAMPLIGHTER_PLAN.md) | The full design and build plan for it | Living document |
+| [`wanderer/`](wanderer) | Third-person 3D slice: follow camera, jump, collision, pickups | Playable skeleton, no art |
+| [`docs/LAMPLIGHTER_PLAN.md`](docs/LAMPLIGHTER_PLAN.md) | The full design and build plan for LAMPLIGHTER | Living document |
 
 ## Running anything in here
 
 ```
-cd lamplighter
+cd lamplighter   # or: cd wanderer
 cargo run
 ```
 
