@@ -8,6 +8,7 @@ use crate::config::*;
 use crate::player::Player;
 use crate::police::{Cop, Wanted};
 use crate::shared::{GameSet, Mode};
+use crate::sound::{play, Sfx};
 use crate::ui::{Progress, RunState};
 use crate::world::{shard_positions, spawn_city, spawn_shards, Art, CityEntity, Shard};
 
@@ -35,6 +36,7 @@ impl Session {
 pub fn session_input(
     keys: Res<ButtonInput<KeyCode>>,
     mut commands: Commands,
+    sfx: Res<Sfx>,
     art: Res<Art>,
     mut session: ResMut<Session>,
     mut progress: ResMut<Progress>,
@@ -51,6 +53,7 @@ pub fn session_input(
             if keys.just_pressed(KeyCode::Space) || keys.just_pressed(KeyCode::Enter) {
                 progress.state = RunState::Playing;
                 progress.message = String::from("Five shards. Go.");
+                play(&mut commands, &sfx, &sfx.intro);
             }
         }
         RunState::Playing => {

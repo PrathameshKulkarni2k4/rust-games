@@ -107,6 +107,7 @@ pub fn shard_positions(seed: u64) -> Vec<Vec3> {
 fn spawn_street_furniture(
     commands: &mut Commands,
     art: &Art,
+    buildings: &[(f32, f32, f32, f32)],
     pole_mesh: &Handle<Mesh>,
     head_mesh: &Handle<Mesh>,
     trunk_mesh: &Handle<Mesh>,
@@ -151,28 +152,48 @@ fn spawn_street_furniture(
         }
     }
 
-    // a tree on every other pavement block
+    // Trees go on the pavement ring, never inside a building and never on the
+    // road: for each block we try the four corners and keep the ones that are
+    // clear of every building footprint.
+    let clear = |x: f32, z: f32| -> bool {
+        buildings.iter().all(|(bx, bz, hw, hd)| {
+            (x - bx).abs() > hw + 1.4 || (z - bz).abs() > hd + 1.4
+        })
+    };
+
     let half = (BLOCKS_PER_SIDE - 1) as f32 / 2.0;
+    let inset = BLOCK * 0.5 - 2.6;
+
     for gx in 0..BLOCKS_PER_SIDE {
         for gz in 0..BLOCKS_PER_SIDE {
-            if (gx + gz) % 2 != 0 {
-                continue;
-            }
-            let x = (gx as f32 - half) * PITCH - 8.0;
-            let z = (gz as f32 - half) * PITCH - 8.0;
+            let centre_x = (gx as f32 - half) * PITCH;
+            let centre_z = (gz as f32 - half) * PITCH;
 
-            commands.spawn((
-                Mesh3d(trunk_mesh.clone()),
-                MeshMaterial3d(art.bark.clone()),
-                Transform::from_xyz(x, 1.1, z).with_scale(Vec3::new(0.32, 2.2, 0.32)),
-                CityEntity,
-            ));
-            commands.spawn((
-                Mesh3d(canopy_mesh.clone()),
-                MeshMaterial3d(art.leaves.clone()),
-                Transform::from_xyz(x, 3.0, z).with_scale(Vec3::new(2.6, 2.2, 2.6)),
-                CityEntity,
-            ));
+            let mut planted = 0;
+            for (dx, dz) in [(-inset, -inset), (inset, -inset), (-inset, inset), (inset, inset)] {
+                if planted >= 2 {
+                    break;
+                }
+                let x = centre_x + dx;
+                let z = centre_z + dz;
+                if !clear(x, z) {
+                    continue;
+                }
+
+                commands.spawn((
+                    Mesh3d(trunk_mesh.clone()),
+                    MeshMaterial3d(art.bark.clone()),
+                    Transform::from_xyz(x, 1.1, z).with_scale(Vec3::new(0.3, 2.2, 0.3)),
+                    CityEntity,
+                ));
+                commands.spawn((
+                    Mesh3d(canopy_mesh.clone()),
+                    MeshMaterial3d(art.leaves.clone()),
+                    Transform::from_xyz(x, 2.9, z).with_scale(Vec3::new(2.4, 2.0, 2.4)),
+                    CityEntity,
+                ));
+                planted += 1;
+            }
         }
     }
 }
@@ -220,8 +241,9 @@ pub fn spawn_shards(commands: &mut Commands, art: &Art, positions: &[Vec3]) {
 
 /// Ground, pavements and buildings for one seed. Called at startup and again on
 /// every new run.
-pub fn spawn_city(commands: &mut Commands, art: &Art, seed: u64) {
+pub fn spawn_city(commands: &mut Commands, art: &Art, seed: u64) -> Vec<(f32, f32, f32, f32)> {
     let mut rng = Rng(seed);
+    let mut buildings: Vec<(f32, f32, f32, f32)> = Vec::new();
 
     commands.spawn((
         Mesh3d(art.cube.clone()),
@@ -272,9 +294,12 @@ pub fn spawn_city(commands: &mut Commands, art: &Art, seed: u64) {
                     },
                     CityEntity,
                 ));
+                buildings.push((x, z, width * 0.5, depth * 0.5));
             }
         }
     }
+
+    buildings
 }
 
 pub fn setup(
@@ -362,7 +387,7 @@ pub fn setup(
         }),
     };
 
-    spawn_city(&mut commands, &art, session.seed);
+    let buildings = spawn_city(&mut commands, &art, session.seed);
     spawn_road_paint(&mut commands, &art);
 
     let pole_mesh = cube.clone();
@@ -372,6 +397,7 @@ pub fn setup(
     spawn_street_furniture(
         &mut commands,
         &art,
+        &buildings,
         &pole_mesh,
         &head_mesh,
         &trunk_mesh,

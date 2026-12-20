@@ -17,7 +17,16 @@ pub struct Sfx {
     pub enter: Handle<AudioSource>,
     pub busted: Handle<AudioSource>,
     pub siren: Handle<AudioSource>,
+    pub intro: Handle<AudioSource>,
+    pub siren_loop: Handle<AudioSource>,
     pub muted: bool,
+}
+
+/// The looping police siren. Starts when a patrol is on you, stops when the
+/// heat dies down.
+#[derive(Component)]
+pub struct SirenLoop {
+    playing: bool,
 }
 
 /// The looping engine drone. Its playback speed follows the car.
@@ -30,8 +39,8 @@ pub struct SoundPlugin;
 
 impl Plugin for SoundPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, (load, spawn_engine))
-            .add_systems(Update, (toggle_mute, engine_audio));
+        app.add_systems(Startup, (load, spawn_engine, spawn_siren))
+            .add_systems(Update, (toggle_mute, engine_audio, siren_audio));
     }
 }
 
@@ -41,6 +50,8 @@ fn load(mut commands: Commands, assets: Res<AssetServer>) {
         enter: assets.load("sounds/enter.ogg"),
         busted: assets.load("sounds/busted.ogg"),
         siren: assets.load("sounds/siren.ogg"),
+        intro: assets.load("sounds/intro.ogg"),
+        siren_loop: assets.load("sounds/siren_loop.ogg"),
         muted: false,
     });
 }
@@ -55,6 +66,30 @@ pub fn play(commands: &mut Commands, sfx: &Sfx, clip: &Handle<AudioSource>) {
         AudioPlayer::new(clip.clone()),
         PlaybackSettings::DESPAWN,
     ));
+}
+
+fn spawn_siren(mut commands: Commands, sfx: Res<Sfx>) {
+    commands.spawn((
+        AudioPlayer::new(sfx.siren_loop.clone()),
+        PlaybackSettings::LOOP,
+        SirenLoop { playing: false },
+    ));
+}
+
+/// Wails only while somebody is actually chasing you.
+pub fn siren_audio(
+    sfx: Res<Sfx>,
+    wanted: Res<crate::police::Wanted>,
+    mut sirens: Query<(&mut SirenLoop, &mut AudioSink)>,
+) {
+    let wanted_now = wanted.level() > 0 && !sfx.muted;
+
+    for (mut siren, mut sink) in &mut sirens {
+        if siren.playing != wanted_now {
+            sink.toggle_playback();
+            siren.playing = wanted_now;
+        }
+    }
 }
 
 fn spawn_engine(mut commands: Commands, assets: Res<AssetServer>) {
