@@ -17,6 +17,8 @@
 //!   physics   collision against buildings
 //!   minimap   the corner panel
 //!   feedback  screenshake and the flash overlay
+//!   sky       day/night cycle and headlights
+//!   effects   skid marks
 //!   ui        mission state and HUD
 //!   sound     generated clips
 //!
@@ -28,6 +30,7 @@
 mod camera;
 mod car;
 mod config;
+mod effects;
 mod feedback;
 mod minimap;
 mod physics;
@@ -36,6 +39,7 @@ mod police;
 mod save;
 mod session;
 mod shared;
+mod sky;
 mod sound;
 mod ui;
 mod world;
@@ -44,6 +48,7 @@ use bevy::prelude::*;
 
 use camera::CameraPlugin;
 use car::CarPlugin;
+use effects::EffectsPlugin;
 use feedback::FeedbackPlugin;
 use minimap::MinimapPlugin;
 use physics::PhysicsPlugin;
@@ -51,6 +56,7 @@ use player::PlayerPlugin;
 use police::PolicePlugin;
 use session::SessionPlugin;
 use shared::{GameSet, Mode};
+use sky::SkyPlugin;
 use sound::SoundPlugin;
 use ui::UiPlugin;
 use world::WorldPlugin;
@@ -92,6 +98,8 @@ fn main() {
             MinimapPlugin,
             SoundPlugin,
             FeedbackPlugin,
+            SkyPlugin,
+            EffectsPlugin,
         ))
         .run();
 }

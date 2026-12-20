@@ -56,6 +56,15 @@ pub const MISSION_TIME: f32 = 150.0;
 /// Seconds the clock loses when a patrol catches you. Being busted has to hurt.
 pub const BUST_PENALTY: f32 = 15.0;
 
+// ---- day and night
+pub const DAY_LENGTH: f32 = 180.0;
+
+// ---- skid marks
+pub const SKID_SPEED: f32 = 13.0;
+pub const SKID_INTERVAL: f32 = 0.09;
+pub const SKID_LIFETIME: f32 = 7.0;
+pub const MAX_SKIDS: usize = 220;
+
 // ---- minimap
 pub const MINIMAP_SIZE: f32 = 160.0;
 pub const MINIMAP_MARGIN: f32 = 14.0;

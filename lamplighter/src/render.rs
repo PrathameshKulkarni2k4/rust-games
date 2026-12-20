@@ -144,17 +144,6 @@ pub fn setup(
     commands.insert_resource(TileEntities(entities));
 }
 
-/// Sets the taskbar icon. One line, isolated, so if the field name ever changes
-/// it fails here and nowhere else.
-pub fn set_icon(
-    mut windows: Query<&mut Window, With<bevy::window::PrimaryWindow>>,
-    assets: Res<AssetServer>,
-) {
-    if let Ok(mut window) = windows.single_mut() {
-        window.icon = Some(assets.load("icon.png"));
-    }
-}
-
 pub fn initial_light(mut map: ResMut<Map>, run: Res<Run>) {
     recompute_light(&mut map, &run);
 }
@@ -283,7 +272,7 @@ pub struct RenderPlugin;
 
 impl Plugin for RenderPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, (setup, set_icon, initial_light).chain())
+        app.add_systems(Startup, (setup, initial_light).chain())
             .add_systems(
                 Update,
                 (sync_player, sync_shadows, sync_pickups, refresh_tiles)

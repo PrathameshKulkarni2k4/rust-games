@@ -88,7 +88,7 @@ fn pull_clear(
         return wanted;
     }
 
-    let mut step = 1.0;
+    let mut step: f32 = 1.0;
     let mut point = wanted;
     let mut guard = 0;
     while inside(point) && guard < 16 {

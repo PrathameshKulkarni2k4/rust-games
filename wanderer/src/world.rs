@@ -43,6 +43,8 @@ pub struct Art {
     pub concrete: Handle<StandardMaterial>,
     pub brick: Handle<StandardMaterial>,
     pub glass: Handle<StandardMaterial>,
+    pub skid_mesh: Handle<Mesh>,
+    pub skid_material: Handle<StandardMaterial>,
 }
 
 /// A tiny deterministic generator, so the city needs no `rand` crate.
@@ -210,6 +212,12 @@ pub fn setup(
             perceptual_roughness: 0.2,
             ..default()
         }),
+        skid_mesh: cube.clone(),
+        skid_material: materials.add(StandardMaterial {
+            base_color: Color::srgb(0.07, 0.07, 0.08),
+            perceptual_roughness: 0.9,
+            ..default()
+        }),
     };
 
     spawn_city(&mut commands, &art, session.seed);
@@ -248,7 +256,7 @@ pub fn setup(
         Player::default(),
     ));
 
-    // ---- lights
+    // ---- the sun. sky.rs moves and dims it through the day.
     commands.spawn((
         DirectionalLight {
             illuminance: 14_000.0,
@@ -256,7 +264,19 @@ pub fn setup(
         },
         Transform::from_xyz(30.0, 60.0, 20.0).looking_at(Vec3::ZERO, Vec3::Y),
     ));
-    commands.spawn((PointLight::default(), Transform::from_xyz(0.0, 25.0, 0.0)));
+
+    // ---- headlights, positioned on the car every frame by sky.rs
+    for index in 0..2 {
+        commands.spawn((
+            PointLight {
+                intensity: 400_000.0,
+                range: 25.0,
+                ..default()
+            },
+            Transform::from_xyz(0.0, 1.0, 0.0),
+            crate::sky::Headlight(index),
+        ));
+    }
 
     // ---- camera
     commands.spawn((
@@ -281,17 +301,6 @@ pub fn setup(
     ));
 
     commands.insert_resource(art);
-}
-
-/// Sets the taskbar icon. One line, isolated, so if the field name ever changes
-/// it fails here and nowhere else.
-pub fn set_icon(
-    mut windows: Query<&mut Window, With<bevy::window::PrimaryWindow>>,
-    assets: Res<AssetServer>,
-) {
-    if let Ok(mut window) = windows.single_mut() {
-        window.icon = Some(assets.load("icon.png"));
-    }
 }
 
 pub fn spin_shards(time: Res<Time>, mut shards: Query<&mut Transform, With<Shard>>) {
@@ -337,7 +346,7 @@ pub struct WorldPlugin;
 
 impl Plugin for WorldPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, (setup, set_icon).chain()).add_systems(
+        app.add_systems(Startup, setup).add_systems(
             Update,
             (spin_shards, collect_shards)
                 .run_if(playing)
