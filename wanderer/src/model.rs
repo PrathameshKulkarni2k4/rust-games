@@ -28,6 +28,10 @@ const RUN_ABOVE: f32 = 2.6;
 /// ratio of real speed to these, so the feet keep up.
 const WALK_REFERENCE_SPEED: f32 = 1.4;
 const RUN_REFERENCE_SPEED: f32 = 4.0;
+/// Playback rates for the airborne states. There is no jump clip in the file, so
+/// the run cycle is slowed down and the physics arc does the rest.
+const JUMP_RATE: f32 = 0.30;
+const RUN_JUMP_RATE: f32 = 0.55;
 
 #[derive(Component)]
 pub struct CharacterModel;
@@ -138,8 +142,9 @@ fn start_animation(
 /// compiled where it was written.
 fn drive_animation(
     gait: Res<crate::character::Gait>,
+    bodies: Query<&Player>,
     pending: Query<&PlayOnLoad>,
-    mut players: Query<&mut AnimationPlayer, With<CharacterAnimator>>,
+    mut animators: Query<&mut AnimationPlayer, With<CharacterAnimator>>,
     mut current: Local<Option<u8>>,
 ) {
     let Ok(play) = pending.single() else {
@@ -147,7 +152,16 @@ fn drive_animation(
     };
 
     let speed = gait.speed;
-    let wanted: u8 = if speed > RUN_ABOVE {
+    let grounded = bodies.single().map(|body| body.grounded).unwrap_or(true);
+
+    // 0 idle, 1 walk, 2 run, 3 run-jump, 4 standing jump
+    let wanted: u8 = if !grounded {
+        if speed > RUN_ABOVE {
+            3
+        } else {
+            4
+        }
+    } else if speed > RUN_ABOVE {
         2
     } else if speed > WALK_ABOVE {
         1
@@ -155,34 +169,30 @@ fn drive_animation(
         0
     };
 
-    // The clip plays at whatever rate it was recorded at. Played at that rate while
-    // the body moves at a different speed, the feet slide and the whole thing reads
-    // as lagging. Scale playback by how fast the character is actually going.
-    let reference = match wanted {
-        2 => RUN_REFERENCE_SPEED,
-        1 => WALK_REFERENCE_SPEED,
-        _ => 1.0,
-    };
-    let rate = if wanted == 0 {
-        1.0
-    } else {
-        (speed / reference).clamp(0.55, 1.9)
-    };
-
-    let changed = *current != Some(wanted);
     let index = match wanted {
-        2 => play.clips.run,
+        3 | 4 | 2 => play.clips.run,
         1 => play.clips.walk,
         _ => play.clips.idle,
     };
 
-    for mut player in &mut players {
+    let rate = match wanted {
+        3 => RUN_JUMP_RATE,
+        4 => JUMP_RATE,
+        2 => (speed / RUN_REFERENCE_SPEED).clamp(0.55, 1.9),
+        1 => (speed / WALK_REFERENCE_SPEED).clamp(0.55, 1.9),
+        _ => 1.0,
+    };
+
+    let changed = *current != Some(wanted);
+
+    for mut player in &mut animators {
         if changed {
+            // play() does NOT stop what is already running: without this, idle,
+            // walk and run all keep playing and blend into each other, which reads
+            // as a character stuck somewhere between walking and running.
+            player.stop_all();
             player.play(index).repeat();
         }
-        // set_speed lives on the ACTIVE ANIMATION, not on the player.
-        // AnimationPlayer::adjust_speeds multiplies, so calling it every frame
-        // would compound and run away.
         if let Some(active) = player.animation_mut(index) {
             active.set_speed(rate);
         }
@@ -197,16 +207,21 @@ fn drive_animation(
 /// our player faces -Z, hence the half turn. Hidden while driving.
 pub fn follow_player(
     mode: Res<Mode>,
-    players: Query<&Transform, (With<Player>, Without<CharacterModel>)>,
+    players: Query<(&Transform, &Player), Without<CharacterModel>>,
     mut models: Query<(&mut Transform, &mut Visibility), (With<CharacterModel>, Without<Player>)>,
 ) {
-    let Ok(player) = players.single() else {
+    let Ok((player, body)) = players.single() else {
         return;
     };
 
+    // in the air the body tips forward, which is most of what sells a jump
+    let lean = if body.grounded { 0.0 } else { -0.22 };
+
     for (mut transform, mut visibility) in &mut models {
         transform.translation = player.translation - Vec3::Y * (PLAYER_HEIGHT * 0.5);
-        transform.rotation = player.rotation * Quat::from_rotation_y(std::f32::consts::PI);
+        transform.rotation = player.rotation
+            * Quat::from_rotation_y(std::f32::consts::PI)
+            * Quat::from_rotation_x(lean);
         *visibility = if *mode == Mode::OnFoot {
             Visibility::Visible
         } else {
