@@ -25,8 +25,21 @@ The P0 slice proved the loop. P1 makes it a game:
 - **Oil jars** — three in the cellar, +25 each, and they're finite.
 - **Seeded runs** — the seed is shown in the HUD; `R` advances it.
 
-Still missing: multiple shadow types, a vault floor, unlockable lamp types, sound,
-menus. See `docs/LAMPLIGHTER_PLAN.md`.
+- **Three kinds of shadow**, cycling with depth — and each one changes how you
+  play:
+
+  | Kind | Behaviour | How you answer it |
+  |---|---|---|
+  | Stalker | one step per turn, 3 turns of light to burn out | lamps are walls |
+  | Brute | half speed, 6 turns of light, **smashes any lamp it stands next to** | don't rely on one lamp |
+  | Swarm | one touch of light destroys it, moves every turn | light is a weapon |
+
+- **Depth** — escape with the relic and the next cellar is deeper: a different
+  kind of shadow, and 5 less starting oil each level (floor 55). Die and you keep
+  your depth; you only lose the run.
+
+Still missing: a vault floor, unlockable lamp types, menus, a save file for
+depth. See `docs/LAMPLIGHTER_PLAN.md`.
 
 ## Sound
 

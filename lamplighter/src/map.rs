@@ -6,7 +6,7 @@ use std::collections::VecDeque;
 use bevy::prelude::*;
 
 use crate::config::*;
-use crate::game::Run;
+use crate::game::{Run, ShadowKind};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Tile {
@@ -70,7 +70,7 @@ pub fn world_of(p: IVec2, w: i32, h: i32) -> Vec2 {
 }
 
 /// Generate a cellar and fill in where everything starts.
-pub fn build(seed: u64) -> (Map, Run) {
+pub fn build(seed: u64, depth: u32) -> (Map, Run) {
     let mut rng = Rng(seed);
     let count = (MAP_W * MAP_H) as usize;
     let mut tiles = vec![Tile::Wall; count];
@@ -148,12 +148,20 @@ pub fn build(seed: u64) -> (Map, Run) {
         seen: vec![false; count],
     };
 
-    let mut run = Run::fresh(seed);
+    let mut run = Run::fresh(seed, depth);
     run.player = player;
     run.shadow = shadow;
     run.relic_at = relic_at;
     run.jars_taken = vec![false; jars.len()];
     run.jars = jars;
+
+    // what you meet gets worse the deeper you get
+    run.shadow_kind = match depth % 3 {
+        0 => ShadowKind::Stalker,
+        1 => ShadowKind::Brute,
+        _ => ShadowKind::Swarm,
+    };
+    run.shadow_hp = run.shadow_kind.hp();
 
     (map, run)
 }

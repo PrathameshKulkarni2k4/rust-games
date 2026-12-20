@@ -16,6 +16,35 @@ pub enum Phase {
     Won,
 }
 
+/// Three ways the dark can come at you.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ShadowKind {
+    /// The default: one step per turn, three turns of light to burn it out.
+    Stalker,
+    /// Slow, but it smashes your lamps instead of chasing you.
+    Brute,
+    /// Fast and fragile: one touch of light destroys it.
+    Swarm,
+}
+
+impl ShadowKind {
+    pub fn hp(self) -> i32 {
+        match self {
+            ShadowKind::Stalker => SHADOW_HP,
+            ShadowKind::Brute => SHADOW_HP * 2,
+            ShadowKind::Swarm => 1,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            ShadowKind::Stalker => "stalker",
+            ShadowKind::Brute => "brute",
+            ShadowKind::Swarm => "swarm",
+        }
+    }
+}
+
 #[derive(Resource)]
 pub struct Run {
     pub player: IVec2,
@@ -31,15 +60,19 @@ pub struct Run {
     pub message: String,
     pub seed: u64,
     pub steps: u32,
+    pub depth: u32,
+    pub shadow_kind: ShadowKind,
+    pub tick: u32,
 }
 
 impl Run {
-    pub fn fresh(seed: u64) -> Self {
+    pub fn fresh(seed: u64, depth: u32) -> Self {
         Run {
             player: IVec2::ZERO,
             shadow: IVec2::ZERO,
             shadow_hp: SHADOW_HP,
-            oil: START_OIL,
+            // deeper cellars hand you less oil
+            oil: (START_OIL - depth as i32 * 5).max(45),
             relic: false,
             relic_at: IVec2::ZERO,
             lamps: Vec::new(),
@@ -49,6 +82,9 @@ impl Run {
             message: String::from("Take the relic. Reach the stairs. Keep your oil."),
             seed,
             steps: 0,
+            depth,
+            shadow_kind: ShadowKind::Stalker,
+            tick: 0,
         }
     }
 }
@@ -143,11 +179,32 @@ pub fn shadow_step(
     time: Res<Time>,
     mut clock: ResMut<ShadowClock>,
     mut run: ResMut<Run>,
-    map: Res<Map>,
+    mut map: ResMut<Map>,
 ) {
     clock.0.tick(time.delta());
     if !clock.0.just_finished() {
         return;
+    }
+
+    run.tick = run.tick.wrapping_add(1);
+
+    // a brute is slow: it acts every other turn
+    if run.shadow_kind == ShadowKind::Brute && run.tick % 2 != 0 {
+        return;
+    }
+
+    // a brute would rather smash a lamp than chase you
+    if run.shadow_kind == ShadowKind::Brute {
+        for step in [IVec2::X, IVec2::NEG_X, IVec2::Y, IVec2::NEG_Y] {
+            let target = run.shadow + step;
+            if run.lamps.iter().any(|lamp| *lamp == target) {
+                run.lamps.retain(|lamp| *lamp != target);
+                play(&mut commands, &sfx.lamp);
+                run.message = String::from("A brute smashes a lamp. That light is gone.");
+                recompute_light(&mut map, &run);
+                return;
+            }
+        }
     }
 
     let next = shadow_next(&map, run.shadow, run.player)
@@ -180,7 +237,7 @@ pub fn shadow_step(
                 }
             }
             run.shadow = spot;
-            run.shadow_hp = SHADOW_HP;
+            run.shadow_hp = run.shadow_kind.hp();
             run.message = String::from("The shadow burns away, and re-forms far off.");
         }
     }
@@ -211,8 +268,13 @@ pub fn restart(
         return;
     }
 
+    let next_depth = if run.phase == Phase::Won {
+        run.depth + 1
+    } else {
+        run.depth
+    };
     let seed = run.seed.wrapping_add(0x9E37_79B9_7F4A_7C15);
-    let (new_map, new_run) = build(seed);
+    let (new_map, new_run) = build(seed, next_depth);
     *map = new_map;
     *run = new_run;
     clock.0.reset();

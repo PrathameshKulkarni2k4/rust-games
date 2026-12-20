@@ -35,7 +35,7 @@ use sound::SoundPlugin;
 use ui::UiPlugin;
 
 fn main() {
-    let (map, run) = build(SEED);
+    let (map, run) = build(SEED, 0);
 
     App::new()
         .add_plugins(DefaultPlugins.set(WindowPlugin {

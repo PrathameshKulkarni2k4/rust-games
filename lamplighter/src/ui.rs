@@ -12,12 +12,14 @@ pub struct Hud;
 pub fn update_hud(run: Res<Run>, mut texts: Query<&mut Text, With<Hud>>) {
     let body = match run.phase {
         Phase::Playing => format!(
-            "oil {}   light {}   lamps {}   relic {}   cellar {}\n{}\nWASD step   E lamp ({} oil)   R descend",
+            "depth {}   oil {}   light {}   lamps {}   relic {}   cellar {}\nhunting you: {}\n{}\nWASD step   E lamp ({} oil)   R descend",
+            run.depth + 1,
             run.oil,
             light_radius(&run),
             run.lamps.len(),
             if run.relic { "TAKEN" } else { "not yet" },
             run.seed % 10_000,
+            run.shadow_kind.name(),
             run.message,
             LAMP_COST
         ),
