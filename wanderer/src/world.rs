@@ -122,14 +122,40 @@ fn spawn_street_furniture(
     trunk_mesh: &Handle<Mesh>,
     canopy_mesh: &Handle<Mesh>,
 ) {
+    // A lamp belongs on the pavement beside a road, never on the road itself.
+    // The old spacing put them on the perpendicular road centre lines, which is
+    // why one stood in the middle of the street.
+    // never inside a building footprint
+    let clear_of_buildings = |x: f32, z: f32| -> bool {
+        buildings.iter().all(|(bx, bz, hw, hd)| {
+            (x - bx).abs() > hw + 1.4 || (z - bz).abs() > hd + 1.4
+        })
+    };
+
+    let edge = (BLOCKS_PER_SIDE as f32 - 1.0) / 2.0 * PITCH;
+    let on_pavement = |x: f32, z: f32| -> bool {
+        let block_x = (x / PITCH).round() * PITCH;
+        let block_z = (z / PITCH).round() * PITCH;
+        // there must actually be a block there: past the last one is bare ground
+        block_x.abs() <= edge + 0.1
+            && block_z.abs() <= edge + 0.1
+            && (x - block_x).abs() <= BLOCK * 0.5
+            && (z - block_z).abs() <= BLOCK * 0.5
+    };
+
     let mut index = 0;
 
     for line in ROAD_LINES.iter() {
-        for step in 0..6 {
-            let along = (step as f32 - 2.5) * PITCH;
-            let side = if step % 2 == 0 { 6.2 } else { -6.2 };
+        // step along the block centres, so lamps sit between intersections
+        for step in 0..BLOCKS_PER_SIDE {
+            let along = (step as f32 - (BLOCKS_PER_SIDE as f32 - 1.0) / 2.0) * PITCH;
 
-            for (x, z) in [(*line + side, along), (along, *line + side)] {
+            for side in [-6.4f32, 6.4] {
+                for (x, z) in [(*line + side, along), (along, *line + side)] {
+                if !on_pavement(x, z) || !clear_of_buildings(x, z) {
+                    continue;
+                }
+
                 commands.spawn((
                     Mesh3d(pole_mesh.clone()),
                     MeshMaterial3d(art.lamp_metal.clone()),
@@ -146,7 +172,7 @@ fn spawn_street_furniture(
                 // only some lamps cast light: a hundred point lights would cost
                 // more than they add
                 index += 1;
-                if index % 3 == 0 {
+                if index % 4 == 0 {
                     commands.spawn((
                         PointLight {
                             intensity: 900_000.0,
@@ -160,15 +186,6 @@ fn spawn_street_furniture(
             }
         }
     }
-
-    // Trees go on the pavement ring, never inside a building and never on the
-    // road: for each block we try the four corners and keep the ones that are
-    // clear of every building footprint.
-    let clear = |x: f32, z: f32| -> bool {
-        buildings.iter().all(|(bx, bz, hw, hd)| {
-            (x - bx).abs() > hw + 1.4 || (z - bz).abs() > hd + 1.4
-        })
-    };
 
     let half = (BLOCKS_PER_SIDE - 1) as f32 / 2.0;
     let inset = BLOCK * 0.5 - 2.6;
@@ -185,7 +202,7 @@ fn spawn_street_furniture(
                 }
                 let x = centre_x + dx;
                 let z = centre_z + dz;
-                if !clear(x, z) {
+                if !clear_of_buildings(x, z) {
                     continue;
                 }
 

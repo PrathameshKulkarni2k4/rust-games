@@ -1,16 +1,20 @@
 //! Sound. Short generated clips in `assets/sounds/` — no external sourcing, no
 //! licensing questions.
 //!
-//! There is deliberately **no continuous engine loop**. A drone that plays the
-//! whole time you are driving is the single most fatiguing thing in the mix, and
-//! a loop I cannot audition is a liability rather than an asset. The car is
-//! silent; the world reacts to events instead.
+//! The engine drone exists but is deliberately quiet and only runs while you are
+//! actually driving. Every looping sound here starts its bookkeeping flag at
+//! `true`, because an AudioPlayer begins playing the moment it spawns - a flag
+//! that says otherwise is how the siren once wailed on the title screen.
 //!
 //! A one-shot is one line: spawn an `AudioPlayer` with `PlaybackSettings::DESPAWN`
 //! so the entity cleans itself up when the clip finishes.
 
 use bevy::audio::{AudioSink, AudioSource, PlaybackSettings};
 use bevy::prelude::*;
+
+use crate::car::Car;
+use crate::config::*;
+use crate::shared::Mode;
 
 #[derive(Resource)]
 pub struct Sfx {
@@ -20,7 +24,14 @@ pub struct Sfx {
     pub siren: Handle<AudioSource>,
     pub intro: Handle<AudioSource>,
     pub siren_loop: Handle<AudioSource>,
+    pub engine: Handle<AudioSource>,
     pub muted: bool,
+}
+
+/// The looping engine drone. Pitch follows the throttle.
+#[derive(Component)]
+pub struct EngineLoop {
+    playing: bool,
 }
 
 /// The looping police siren: on while somebody is chasing you, off when the heat
@@ -34,8 +45,8 @@ pub struct SoundPlugin;
 
 impl Plugin for SoundPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, (load, spawn_siren).chain())
-            .add_systems(Update, (toggle_mute, siren_audio));
+        app.add_systems(Startup, (load, spawn_siren, spawn_engine).chain())
+            .add_systems(Update, (toggle_mute, siren_audio, engine_audio));
     }
 }
 
@@ -47,6 +58,7 @@ fn load(mut commands: Commands, assets: Res<AssetServer>) {
         siren: assets.load("sounds/siren.ogg"),
         intro: assets.load("sounds/intro.ogg"),
         siren_loop: assets.load("sounds/siren_loop.ogg"),
+        engine: assets.load("sounds/engine.ogg"),
         muted: false,
     });
 }
@@ -61,6 +73,36 @@ fn spawn_siren(mut commands: Commands, sfx: Res<Sfx>) {
         // the title screen with the wanted level at none.
         SirenLoop { playing: true },
     ));
+}
+
+fn spawn_engine(mut commands: Commands, sfx: Res<Sfx>) {
+    commands.spawn((
+        AudioPlayer::new(sfx.engine.clone()),
+        PlaybackSettings::LOOP,
+        // starts playing, so the flag starts true and frame one turns it off
+        EngineLoop { playing: true },
+    ));
+}
+
+/// Idle rumble only while you are in the car, and never while muted.
+pub fn engine_audio(
+    sfx: Res<Sfx>,
+    mode: Res<Mode>,
+    cars: Query<&Car>,
+    mut engines: Query<(&mut EngineLoop, &mut AudioSink)>,
+) {
+    let speed = cars.single().map(|car| car.speed.abs()).unwrap_or(0.0);
+    let should_play = *mode == Mode::Driving && !sfx.muted;
+
+    for (mut engine, sink) in &mut engines {
+        if engine.playing != should_play {
+            sink.toggle_playback();
+            engine.playing = should_play;
+        }
+        if should_play {
+            sink.set_speed(0.55 + (speed / CAR_MAX_FORWARD).min(1.0) * 0.75);
+        }
+    }
 }
 
 /// Fire and forget, unless the player has muted the game.
