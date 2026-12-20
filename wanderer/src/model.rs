@@ -53,7 +53,8 @@ pub fn spawn_model(
     assets: Res<AssetServer>,
     mut graphs: ResMut<Assets<AnimationGraph>>,
 ) {
-    let clip = |index: u32| {
+    // GltfAssetLabel::Animation takes a usize, not a u32
+    let clip = |index: usize| {
         assets.load(GltfAssetLabel::Animation(index).from_asset(MODEL_PATH))
     };
 
