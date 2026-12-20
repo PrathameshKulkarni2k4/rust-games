@@ -17,6 +17,8 @@ pub enum RunState {
     Paused,
     Won,
     Lost,
+    /// Out of attempts: the session is over.
+    Summary,
 }
 
 #[derive(Resource)]
@@ -27,6 +29,16 @@ pub struct Progress {
     pub time_left: f32,
     pub state: RunState,
     pub best_time: f32,
+    /// Attempts left in this session.
+    pub attempts_left: u32,
+    /// Runs finished this session.
+    pub runs_played: u32,
+    /// Shards collected across the whole session.
+    pub shards_session: u32,
+    /// Best single run this session.
+    pub best_run: u32,
+    /// Set once a finished run has had its consequences applied.
+    pub run_settled: bool,
 }
 
 impl Progress {
@@ -38,6 +50,11 @@ impl Progress {
             time_left: MISSION_TIME,
             state: RunState::Title,
             best_time: crate::save::load_best(),
+            attempts_left: ATTEMPTS,
+            runs_played: 0,
+            shards_session: 0,
+            best_run: 0,
+            run_settled: false,
         }
     }
 }
@@ -47,6 +64,33 @@ pub struct Hud;
 
 pub fn playing(progress: Res<Progress>) -> bool {
     progress.state == RunState::Playing
+}
+
+/// Applies the consequences of a finished run exactly once: attempts spent,
+/// shards banked, best time recorded, and the session ended if that was the last
+/// attempt. One authority, so no system can double-count.
+pub fn settle_run(mut progress: ResMut<Progress>) {
+    if progress.run_settled {
+        return;
+    }
+    if !matches!(progress.state, RunState::Won | RunState::Lost) {
+        return;
+    }
+
+    progress.run_settled = true;
+    progress.runs_played += 1;
+    progress.shards_session += progress.collected;
+    progress.best_run = progress.best_run.max(progress.collected);
+    progress.attempts_left = progress.attempts_left.saturating_sub(1);
+
+    if progress.state == RunState::Won && progress.time_left > progress.best_time {
+        progress.best_time = progress.time_left;
+        crate::save::record_win(progress.time_left);
+    }
+
+    if progress.attempts_left == 0 {
+        progress.state = RunState::Summary;
+    }
 }
 
 pub fn tick_mission(time: Res<Time>, mut progress: ResMut<Progress>) {
@@ -106,26 +150,44 @@ pub fn update_hud(
                 level => "*".repeat(level as usize),
             };
             format!(
-                "WANDERER v{}   {}/{} shards   wanted: {}   {:.0}s   {}\n{:.0} fps  {:.1} ms  {}\n{}\n{}\nWASD   SPACE jump   F car   ESC pause   M mute",
+                "WANDERER v{}   {}/{} shards   wanted: {}   {:.0}s   attempts {}\n{:.0} fps  {:.1} ms  {}   {}\n{}\n{}\nWASD   SPACE jump   F car   ESC pause   M mute",
                 env!("CARGO_PKG_VERSION"),
                 progress.collected,
                 progress.total,
                 stars,
                 progress.time_left.max(0.0),
-                record,
+                progress.attempts_left,
                 perf.fps,
                 perf.frame_ms,
                 perf.grade(),
+                record,
                 line,
                 progress.message
             )
         }
         RunState::Paused => format!("PAUSED\n\n{}\n\nESC to resume", progress.message),
         RunState::Won => format!(
-            "ALL FIVE SHARDS\n\nYou finished with {:.0}s to spare.\n\nPRESS R TO RUN IT AGAIN",
-            progress.time_left.max(0.0)
+            "ALL FIVE SHARDS\n\nYou finished with {:.0}s to spare.\n\nAttempts left: {}\nPRESS R FOR ANOTHER RUN",
+            progress.time_left.max(0.0),
+            progress.attempts_left
         ),
-        RunState::Lost => String::from("TIME UP\n\nThe city wins.\n\nPRESS R TO TRY AGAIN"),
+        RunState::Lost => format!(
+            "TIME UP\n\nThe city wins.\n\nAttempts left: {}\nPRESS R FOR ANOTHER RUN",
+            progress.attempts_left
+        ),
+        RunState::Summary => format!(
+            "SESSION OVER\n\n\
+             Runs played      {}\n\
+             Shards collected {}\n\
+             Best single run  {}/{}\n\
+             Best clean time  {:.0}s\n\n\
+             PRESS R TO START A NEW SESSION",
+            progress.runs_played,
+            progress.shards_session,
+            progress.best_run,
+            progress.total,
+            progress.best_time
+        ),
     };
 
     for mut text in &mut texts {
@@ -145,7 +207,10 @@ pub struct UiPlugin;
 impl Plugin for UiPlugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(Progress::new())
-            .add_systems(Update, tick_mission.in_set(GameSet::Rules))
+            .add_systems(
+                Update,
+                (tick_mission, settle_run).chain().in_set(GameSet::Rules),
+            )
             .add_systems(Update, update_hud.in_set(GameSet::Ui));
     }
 }

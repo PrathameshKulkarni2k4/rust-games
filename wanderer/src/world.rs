@@ -642,7 +642,6 @@ pub fn collect_shards(
             progress.message = if progress.collected >= progress.total {
                 progress.state = RunState::Won;
                 hit(&mut feedback, 0.5, 0.35);
-                crate::save::record_win(progress.time_left);
                 String::from("All five found.")
             } else {
                 format!("Shard {} of {}.", progress.collected, progress.total)

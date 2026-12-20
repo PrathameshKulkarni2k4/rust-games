@@ -48,6 +48,44 @@ pub fn session_input(
     mut players: Query<(&mut Transform, &mut Visibility), (With<Player>, Without<Car>)>,
     mut cars: Query<(&mut Transform, &mut Car), Without<Player>>,
 ) {
+    // R between attempts: another run in the same session
+    if matches!(progress.state, RunState::Won | RunState::Lost)
+        && keys.just_pressed(KeyCode::KeyR)
+    {
+        session.next();
+        for entity in &shards {
+            commands.entity(entity).despawn();
+        }
+        for entity in &cops {
+            commands.entity(entity).despawn();
+        }
+        for entity in &city {
+            commands.entity(entity).despawn();
+        }
+        spawn_city(&mut commands, &art, session.seed);
+        spawn_shards(&mut commands, &art, &session.shards);
+
+        progress.collected = 0;
+        progress.time_left = MISSION_TIME;
+        progress.state = RunState::Playing;
+        progress.run_settled = false;
+        progress.message = String::from("Five shards. Go.");
+        *mode = Mode::OnFoot;
+        wanted.heat = 0.0;
+
+        if let Ok((mut transform, mut visibility)) = players.single_mut() {
+            transform.translation = PLAYER_START;
+            *visibility = Visibility::Visible;
+        }
+        if let Ok((mut transform, mut car)) = cars.single_mut() {
+            transform.translation = CAR_START;
+            transform.rotation = Quat::IDENTITY;
+            car.speed = 0.0;
+            car.heading = 0.0;
+        }
+        return;
+    }
+
     match progress.state {
         RunState::Title => {
             if keys.just_pressed(KeyCode::Space) || keys.just_pressed(KeyCode::Enter) {
@@ -66,15 +104,19 @@ pub fn session_input(
                 progress.state = RunState::Playing;
             }
         }
-        RunState::Won | RunState::Lost => {
+        // handled above, before the match: R here means "another run"
+        RunState::Won | RunState::Lost => {}
+        RunState::Summary => {
             if !keys.just_pressed(KeyCode::KeyR) {
                 return;
             }
 
-            // a clean win records the time left on the clock
-            if progress.state == RunState::Won && progress.time_left > progress.best_time {
-                progress.best_time = progress.time_left;
-            }
+            // a fresh session: attempts restored, totals cleared
+            progress.attempts_left = ATTEMPTS;
+            progress.runs_played = 0;
+            progress.shards_session = 0;
+            progress.best_run = 0;
+            progress.run_settled = false;
 
             session.next();
             for entity in &shards {
@@ -92,6 +134,7 @@ pub fn session_input(
             progress.collected = 0;
             progress.time_left = MISSION_TIME;
             progress.state = RunState::Playing;
+            progress.run_settled = false;
             progress.message = String::from("Five shards. Go.");
             *mode = Mode::OnFoot;
             wanted.heat = 0.0;
