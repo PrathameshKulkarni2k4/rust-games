@@ -242,7 +242,7 @@ pub fn collect_shards(
         }
         if player.translation.distance(transform.translation) < PICKUP_RADIUS {
             *visibility = Visibility::Hidden;
-            play(&mut commands, &sfx.pickup);
+            play(&mut commands, &sfx, &sfx.pickup);
             progress.collected += 1;
             progress.message = if progress.collected >= progress.total {
                 progress.state = crate::ui::RunState::Won;

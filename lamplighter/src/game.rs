@@ -135,7 +135,7 @@ pub fn handle_input(
         } else {
             run.oil -= LAMP_COST;
             run.lamps.push(here);
-            play(&mut commands, &sfx.lamp);
+            play(&mut commands, &sfx, &sfx.lamp);
             run.message = String::from("You plant a lamp. This ground is yours.");
             recompute_light(&mut map, &run);
         }
@@ -167,7 +167,6 @@ pub fn handle_input(
 
     run.player = target;
     run.steps += 1;
-    play(&mut commands, &sfx.step);
     run.oil -= if run.relic { RELIC_STEP_COST } else { 1 };
 
     // ---- pickups
@@ -180,7 +179,7 @@ pub fn handle_input(
         if !run.jars_taken[index] && run.jars[index] == target {
             run.jars_taken[index] = true;
             run.oil += OIL_PER_JAR;
-            play(&mut commands, &sfx.jar);
+            play(&mut commands, &sfx, &sfx.jar);
             run.message = format!("You find a jar of oil. +{OIL_PER_JAR}.");
         }
     }
@@ -188,7 +187,7 @@ pub fn handle_input(
     if map.at(target) == Tile::Stairs {
         if run.relic {
             run.phase = Phase::Won;
-            play(&mut commands, &sfx.win);
+            play(&mut commands, &sfx, &sfx.win);
             best.wins += 1;
             let cleared = run.depth + 1;
             if cleared > best.depth {
@@ -240,7 +239,7 @@ pub fn shadow_step(
                 }
             }
             if smashed {
-                play(&mut commands, &sfx.lamp);
+                play(&mut commands, &sfx, &sfx.lamp);
                 run.message = String::from("A brute smashes a lamp. That light is gone.");
                 recompute_light(&mut map, &run);
                 continue;
@@ -266,7 +265,7 @@ pub fn shadow_step(
 
         if shadow.pos == player {
             run.phase = Phase::Dead;
-            play(&mut commands, &sfx.death);
+            play(&mut commands, &sfx, &sfx.death);
             run.message = String::from("It reaches you in the dark.");
         }
 
@@ -278,7 +277,7 @@ pub fn check_end(mut commands: Commands, sfx: Res<Sfx>, mut run: ResMut<Run>) {
     if run.phase == Phase::Playing && run.oil <= 0 {
         run.oil = 0;
         run.phase = Phase::Dead;
-        play(&mut commands, &sfx.death);
+        play(&mut commands, &sfx, &sfx.death);
         run.message = String::from("The lamp gutters out.");
     }
 }

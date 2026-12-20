@@ -88,7 +88,7 @@ pub fn spawn_cops(
             speed: 0.0,
         },
     ));
-    play(&mut commands, &sfx.siren);
+    play(&mut commands, &sfx, &sfx.siren);
 }
 
 /// Turn toward the target, then drive. Steering is rate-limited, which is what
@@ -195,7 +195,7 @@ pub fn busted(
     for (entity, _) in &cops {
         commands.entity(entity).despawn();
     }
-    play(&mut commands, &sfx.busted);
+    play(&mut commands, &sfx, &sfx.busted);
     wanted.heat = 0.0;
     progress.message = String::from("Busted. The heat is off.");
 }

@@ -24,7 +24,7 @@ pub fn update_hud(run: Res<Run>, best: Res<Best>, mut texts: Query<&mut Text, Wi
              Take the relic. Reach the stairs. Keep enough oil to get out.\n\n\
              WASD / arrows   step\n\
              E               plant a lamp ({LAMP_COST} oil, permanent light)\n\
-             ESC             pause\n\n\
+             ESC             pause\n             M               mute / unmute\n\n\
              {record}\n\n\
              PRESS SPACE TO DESCEND"
         ),
@@ -32,7 +32,7 @@ pub fn update_hud(run: Res<Run>, best: Res<Best>, mut texts: Query<&mut Text, Wi
             "depth {}   oil {}   light {}   lamps {}   relic {}   cellar {}\n\
              hunting you: {}\n\
              {}\n\
-             WASD step   E lamp   ESC pause   {record}",
+             WASD step   E lamp   ESC pause   M mute   {record}",
             run.depth + 1,
             run.oil,
             light_radius(&run),

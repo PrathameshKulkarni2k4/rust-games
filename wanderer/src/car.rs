@@ -109,7 +109,7 @@ pub fn enter_or_leave_car(
             if player.translation.distance(car_transform.translation) <= ENTER_RADIUS {
                 *mode = Mode::Driving;
                 *player_visible = Visibility::Hidden;
-                play(&mut commands, &sfx.enter);
+                play(&mut commands, &sfx, &sfx.enter);
                 player.translation = car_transform.translation;
                 progress.message = String::from("Engine on. W to go, A and D to steer.");
             }
