@@ -34,6 +34,7 @@ mod effects;
 mod feedback;
 mod minimap;
 mod physics;
+mod perf;
 mod player;
 mod police;
 mod rig;
@@ -53,6 +54,7 @@ use effects::EffectsPlugin;
 use feedback::FeedbackPlugin;
 use minimap::MinimapPlugin;
 use physics::PhysicsPlugin;
+use perf::PerfPlugin;
 use player::PlayerPlugin;
 use police::PolicePlugin;
 use rig::RigPlugin;
@@ -103,6 +105,7 @@ fn main() {
             SkyPlugin,
             EffectsPlugin,
             RigPlugin,
+            PerfPlugin,
         ))
         .run();
 }

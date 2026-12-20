@@ -6,6 +6,7 @@ use bevy::text::FontSize;
 
 use crate::car::Car;
 use crate::config::*;
+use crate::perf::Perf;
 use crate::police::Wanted;
 use crate::shared::{GameSet, Mode};
 
@@ -64,6 +65,7 @@ pub fn update_hud(
     mode: Res<Mode>,
     progress: Res<Progress>,
     wanted: Res<Wanted>,
+    perf: Res<Perf>,
     cars: Query<&Car>,
     mut texts: Query<&mut Text, With<Hud>>,
 ) {
@@ -104,13 +106,16 @@ pub fn update_hud(
                 level => "*".repeat(level as usize),
             };
             format!(
-                "WANDERER v{}   {}/{} shards   wanted: {}   {:.0}s   {}\n{}\n{}\nWASD   SPACE jump   F car   ESC pause   M mute",
+                "WANDERER v{}   {}/{} shards   wanted: {}   {:.0}s   {}\n{:.0} fps  {:.1} ms  {}\n{}\n{}\nWASD   SPACE jump   F car   ESC pause   M mute",
                 env!("CARGO_PKG_VERSION"),
                 progress.collected,
                 progress.total,
                 stars,
                 progress.time_left.max(0.0),
                 record,
+                perf.fps,
+                perf.frame_ms,
+                perf.grade(),
                 line,
                 progress.message
             )

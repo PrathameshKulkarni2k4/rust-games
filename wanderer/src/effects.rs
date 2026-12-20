@@ -9,22 +9,28 @@ use crate::config::*;
 use crate::shared::{GameSet, Mode};
 use crate::world::Art;
 
+/// A pooled skid quad. `age` beyond `SKID_LIFETIME` means it is free.
 #[derive(Component)]
 pub struct Skid {
-    age: f32,
+    pub age: f32,
 }
 
-#[derive(Resource, Default)]
-pub struct SkidClock(f32);
+/// Which slot of the pool this entity is.
+#[derive(Component)]
+pub struct SkidSlot(pub usize);
 
+#[derive(Resource, Default)]
+pub struct SkidClock {
+    next: usize,
+}
+
+/// One pool of quads, reused forever: no allocation per skid, no entity churn.
 pub fn lay_skids(
-    mut commands: Commands,
     time: Res<Time>,
     mut clock: ResMut<SkidClock>,
-    art: Res<Art>,
     mode: Res<Mode>,
     cars: Query<(&Transform, &Car)>,
-    skids: Query<&Skid>,
+    mut pool: Query<(&SkidSlot, &mut Skid, &mut Transform, &mut Visibility)>,
 ) {
     if *mode != Mode::Driving {
         return;
@@ -42,30 +48,49 @@ pub fn lay_skids(
     }
     clock.0 = 0.0;
 
-    if skids.iter().count() >= MAX_SKIDS {
-        return;
-    }
+    let slot = clock.next % MAX_SKIDS;
+    clock.next = clock.next.wrapping_add(1);
 
-    commands.spawn((
-        Mesh3d(art.skid_mesh.clone()),
-        MeshMaterial3d(art.skid_material.clone()),
-        Transform::from_translation(transform.translation - Vec3::Y * (PLAYER_HEIGHT * 0.5 - 0.02))
-            .with_rotation(Quat::from_rotation_y(car.heading))
-            .with_scale(Vec3::new(0.55, 0.02, 1.1)),
-        Skid { age: 0.0 },
-    ));
+    for (index, mut skid, mut quad, mut visibility) in &mut pool {
+        if index.0 != slot {
+            continue;
+        }
+        quad.translation =
+            transform.translation - Vec3::Y * (PLAYER_HEIGHT * 0.5 - 0.02);
+        quad.rotation = Quat::from_rotation_y(car.heading);
+        skid.age = 0.0;
+        *visibility = Visibility::Visible;
+        break;
+    }
 }
 
 pub fn age_skids(
-    mut commands: Commands,
     time: Res<Time>,
-    mut skids: Query<(Entity, &mut Skid)>,
+    mut skids: Query<(&mut Skid, &mut Visibility)>,
 ) {
-    for (entity, mut skid) in &mut skids {
+    for (mut skid, mut visibility) in &mut skids {
+        if skid.age > SKID_LIFETIME {
+            continue;
+        }
         skid.age += time.delta_secs();
         if skid.age > SKID_LIFETIME {
-            commands.entity(entity).despawn();
+            *visibility = Visibility::Hidden;
         }
+    }
+}
+
+/// Builds the pool once. Every quad starts hidden and is recycled forever.
+/// Called from world setup, which is where the Art handles are made.
+pub fn spawn_skid_pool(commands: &mut Commands, art: &Art) {
+    for slot in 0..MAX_SKIDS {
+        commands.spawn((
+            Mesh3d(art.skid_mesh.clone()),
+            MeshMaterial3d(art.skid_material.clone()),
+            Transform::from_xyz(0.0, -50.0, 0.0).with_scale(Vec3::new(0.55, 0.02, 1.1)),
+            Visibility::Hidden,
+            Skid { age: SKID_LIFETIME + 1.0 },
+            SkidSlot(slot),
+        ));
     }
 }
 

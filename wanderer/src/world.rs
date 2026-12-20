@@ -404,6 +404,7 @@ pub fn setup(
         &canopy_mesh,
     );
     spawn_shards(&mut commands, &art, &session.shards);
+    crate::effects::spawn_skid_pool(&mut commands, &art);
 
     // ---- the car
     commands.spawn((
