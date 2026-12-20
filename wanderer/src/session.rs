@@ -75,7 +75,7 @@ pub fn session_input(
 
         if let Ok((mut transform, mut visibility)) = players.single_mut() {
             transform.translation = PLAYER_START;
-            *visibility = Visibility::Visible;
+            *visibility = Visibility::Hidden;
         }
         if let Ok((mut transform, mut car)) = cars.single_mut() {
             transform.translation = CAR_START;
@@ -142,7 +142,7 @@ pub fn session_input(
 
             if let Ok((mut transform, mut visibility)) = players.single_mut() {
                 transform.translation = PLAYER_START;
-                *visibility = Visibility::Visible;
+                *visibility = Visibility::Hidden;
             }
             if let Ok((mut transform, mut car)) = cars.single_mut() {
                 transform.translation = CAR_START;

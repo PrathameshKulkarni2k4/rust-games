@@ -8,7 +8,6 @@ use bevy::prelude::*;
 
 use crate::car::Car;
 use crate::config::*;
-use crate::player::Player;
 use crate::police::Cop;
 use crate::shared::GameSet;
 
@@ -29,9 +28,6 @@ pub struct WheelPart {
 pub struct CopLightBar {
     pub owner: Entity,
 }
-
-#[derive(Component)]
-pub struct PlayerHead;
 
 #[derive(Resource, Default)]
 pub struct WheelSpin(pub f32);
@@ -94,18 +90,6 @@ pub fn sync_light_bars(
     }
 }
 
-pub fn sync_player_head(
-    players: Query<&Transform, (With<Player>, Without<PlayerHead>)>,
-    mut heads: Query<&mut Transform, (With<PlayerHead>, Without<Player>)>,
-) {
-    let Ok(player) = players.single() else {
-        return;
-    };
-    for mut head in &mut heads {
-        head.translation = player.translation + Vec3::Y * (PLAYER_HEIGHT * 0.5 - 0.18);
-    }
-}
-
 pub struct RigPlugin;
 
 impl Plugin for RigPlugin {
@@ -116,7 +100,6 @@ impl Plugin for RigPlugin {
                 sync_car_parts,
                 sync_wheels,
                 sync_light_bars,
-                sync_player_head,
             )
                 .in_set(GameSet::Camera),
         );

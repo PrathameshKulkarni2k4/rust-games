@@ -30,6 +30,7 @@
 
 mod camera;
 mod car;
+mod character;
 mod config;
 mod crowd;
 mod effects;
@@ -53,6 +54,7 @@ use bevy::time::Fixed;
 
 use camera::CameraPlugin;
 use car::CarPlugin;
+use character::CharacterPlugin;
 use crowd::CrowdPlugin;
 use config::FIXED_HZ;
 use effects::EffectsPlugin;
@@ -120,6 +122,7 @@ fn main() {
             EffectsPlugin,
             RigPlugin,
             PerfPlugin,
+            CharacterPlugin,
         ))
         .run();
 }

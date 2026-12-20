@@ -120,7 +120,7 @@ pub fn enter_or_leave_car(
         }
         Mode::Driving => {
             *mode = Mode::OnFoot;
-            *player_visible = Visibility::Visible;
+            *player_visible = Visibility::Hidden;
             car.speed = 0.0;
             let rotation = Quat::from_rotation_y(car.heading);
             let right = rotation * Vec3::X;

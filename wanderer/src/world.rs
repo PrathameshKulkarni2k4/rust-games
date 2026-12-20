@@ -231,6 +231,71 @@ fn spawn_street_furniture(
     }
 }
 
+/// Builds the body. Fourteen primitives on real joints, positioned every frame by
+/// `character.rs`. Replace this with a glTF spawn when there is a rigged model.
+fn spawn_character(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+    at: Vec3,
+) {
+    let skin = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.80, 0.62, 0.48),
+        perceptual_roughness: 0.65,
+        ..default()
+    });
+    let shirt = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.24, 0.34, 0.52),
+        perceptual_roughness: 0.75,
+        ..default()
+    });
+    let trousers = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.16, 0.17, 0.21),
+        perceptual_roughness: 0.85,
+        ..default()
+    });
+    let shoes = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.08, 0.08, 0.09),
+        perceptual_roughness: 0.9,
+        ..default()
+    });
+
+    let hip_mesh = meshes.add(Cuboid::new(0.34, 0.20, 0.22));
+    let torso_mesh = meshes.add(Cuboid::new(0.44, 0.52, 0.26));
+    let head_mesh = meshes.add(Sphere::new(0.13));
+    let upper_arm_mesh = meshes.add(Capsule3d::new(0.055, 0.28));
+    let lower_arm_mesh = meshes.add(Capsule3d::new(0.048, 0.26));
+    let hand_mesh = meshes.add(Sphere::new(0.055));
+    let thigh_mesh = meshes.add(Capsule3d::new(0.075, 0.45));
+    let shin_mesh = meshes.add(Capsule3d::new(0.062, 0.42));
+    let foot_mesh = meshes.add(Cuboid::new(0.11, 0.07, 0.24));
+
+    let mut spawn = |slot: crate::character::Slot,
+                     mesh: Handle<Mesh>,
+                     material: Handle<StandardMaterial>| {
+        commands.spawn((
+            Mesh3d(mesh),
+            MeshMaterial3d(material),
+            Transform::from_translation(at),
+            Visibility::Visible,
+            crate::character::CharacterPart { slot },
+        ));
+    };
+
+    spawn(crate::character::Slot::Hips, hip_mesh.clone(), trousers.clone());
+    spawn(crate::character::Slot::Torso, torso_mesh, shirt);
+    spawn(crate::character::Slot::Head, head_mesh, skin.clone());
+
+    for side in 0..2 {
+        spawn(crate::character::Slot::ArmUpper(side), upper_arm_mesh.clone(), shirt.clone());
+        spawn(crate::character::Slot::ArmLower(side), lower_arm_mesh.clone(), skin.clone());
+        spawn(crate::character::Slot::Hand(side), hand_mesh.clone(), skin.clone());
+        spawn(crate::character::Slot::LegUpper(side), thigh_mesh.clone(), trousers.clone());
+        spawn(crate::character::Slot::LegLower(side), shin_mesh.clone(), trousers.clone());
+        spawn(crate::character::Slot::Foot(side), foot_mesh.clone(), shoes.clone());
+    }
+}
+
 /// Everything the city owns: ground, buildings, road paint, lamps and trees.
 /// Startup and every new run both call this, which is why a restart no longer
 /// leaves you in a city with no lamps.
@@ -655,31 +720,21 @@ pub fn setup(
         ));
     }
 
-    // ---- player: a capsule, so it reads as a body rather than a block
+    // ---- the player: an articulated body, not a capsule
     commands.spawn((
         Mesh3d(meshes.add(Capsule3d::new(PLAYER_HALF, PLAYER_HEIGHT - PLAYER_HALF * 2.0))),
         MeshMaterial3d(materials.add(StandardMaterial {
             base_color: Color::srgb(0.85, 0.20, 0.22),
             perceptual_roughness: 0.55,
+            alpha_mode: AlphaMode::Blend,
             ..default()
         })),
         Transform::from_translation(PLAYER_START),
-        Visibility::Visible,
+        Visibility::Hidden,
         Player::default(),
     ));
 
-    // a head, so the silhouette reads as a figure rather than a pill
-    commands.spawn((
-        Mesh3d(meshes.add(Sphere::new(0.22))),
-        MeshMaterial3d(materials.add(StandardMaterial {
-            base_color: Color::srgb(0.95, 0.78, 0.62),
-            perceptual_roughness: 0.6,
-            ..default()
-        })),
-        Transform::from_translation(PLAYER_START),
-        Visibility::Visible,
-        crate::rig::PlayerHead,
-    ));
+    spawn_character(&mut commands, &mut meshes, &mut materials, PLAYER_START);
 
     // ---- the sun. sky.rs moves and dims it through the day.
     commands.spawn((
