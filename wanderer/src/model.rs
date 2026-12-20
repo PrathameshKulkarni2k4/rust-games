@@ -10,6 +10,8 @@
 //! Movement, collision, the camera and the police are untouched: they only ever
 //! knew about the invisible player entity.
 
+use std::path::{Path, PathBuf};
+
 use bevy::prelude::*;
 use bevy::world_serialization::WorldInstanceReady;
 
@@ -43,8 +45,31 @@ struct PlayOnLoad {
     clips: Clips,
 }
 
+/// Whether the model file is really there.
+///
+/// This cannot just be `Path::new("assets/...")`: Bevy resolves `assets/` from
+/// CARGO_MANIFEST_DIR when the game is started through cargo, while a plain
+/// `std::fs` check uses the process working directory. Run from the workspace
+/// root, those two disagree - the model loaded, this returned false, and the
+/// game spawned the primitive figure as well, so two characters stood in the
+/// same spot. Every place Bevy might look is checked instead.
 pub fn model_available() -> bool {
-    std::path::Path::new("assets/models/character.glb").exists()
+    let relative = "assets/models/character.glb";
+    let mut candidates = vec![
+        PathBuf::from(relative),
+        PathBuf::from("..").join(relative),
+    ];
+
+    if let Ok(manifest) = std::env::var("CARGO_MANIFEST_DIR") {
+        candidates.push(Path::new(&manifest).join(relative));
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            candidates.push(dir.join(relative));
+        }
+    }
+
+    candidates.iter().any(|path| path.exists())
 }
 
 /// Builds one graph holding all three clips and spawns the scene root.
