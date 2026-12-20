@@ -330,3 +330,50 @@ impl Plugin for WorldPlugin {
         );
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shards_are_distinct_and_spread() {
+        let mut seed = SEED;
+        for _ in 0..10 {
+            let positions = shard_positions(seed);
+            assert_eq!(positions.len(), MAX_SHARDS, "wrong shard count");
+
+            for i in 0..positions.len() {
+                for j in (i + 1)..positions.len() {
+                    assert!(
+                        positions[i].distance(positions[j]) >= 30.0,
+                        "two shards spawned on top of each other"
+                    );
+                }
+            }
+            seed = seed.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        }
+    }
+
+    #[test]
+    fn shards_sit_on_road_lines() {
+        for seed in [SEED, 12345, 999] {
+            for position in shard_positions(seed) {
+                assert!(
+                    ROAD_LINES.iter().any(|line| (position.x - *line).abs() < 0.01),
+                    "shard off the north-south roads"
+                );
+                assert!(
+                    ROAD_LINES.iter().any(|line| (position.z - *line).abs() < 0.01),
+                    "shard off the east-west roads"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn different_seeds_give_different_hunts() {
+        let a = shard_positions(SEED);
+        let b = shard_positions(SEED.wrapping_add(0x9E37_79B9_7F4A_7C15));
+        assert_ne!(a, b, "a new run should not repeat the old hunt");
+    }
+}

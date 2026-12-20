@@ -145,6 +145,16 @@ pub fn build(seed: u64, depth: u32) -> (Map, Run) {
     run.relic_at = relic_at;
     run.jars_taken = vec![false; jars.len()];
     run.jars = jars;
+    run.jar_value = vec![OIL_PER_JAR; run.jars.len()];
+
+    // every third cellar hides a vault: one cache, worth far more than a jar
+    if depth % VAULT_EVERY == VAULT_EVERY - 1 {
+        let room = order[order.len() - 1];
+        run.jars.push(centre(&rooms[room]));
+        run.jars_taken.push(false);
+        run.jar_value.push(VAULT_OIL);
+        run.has_vault = true;
+    }
 
     // one shadow at depth 0, more as you go deeper, and the mix cycles
     let count = (1 + depth as usize).min(MAX_SHADOWS);
@@ -213,7 +223,7 @@ pub fn recompute_light(map: &mut Map, run: &Run) {
 
     let mut sources: Vec<(IVec2, i32)> = vec![(run.player, radius_for(run.oil))];
     for lamp in run.lamps.iter() {
-        sources.push((*lamp, LAMP_RADIUS));
+        sources.push((lamp.pos, lamp.radius));
     }
 
     for (centre, radius) in sources {
@@ -310,4 +320,105 @@ pub fn greedy_step(map: &Map, from: IVec2, to: IVec2) -> Option<IVec2> {
     }
 
     best
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Walk the cellar and see whether `to` can be reached from `from`.
+    fn reachable(map: &Map, from: IVec2, to: IVec2) -> bool {
+        let mut seen = vec![false; map.tiles.len()];
+        let mut queue = VecDeque::new();
+        seen[map.idx(from)] = true;
+        queue.push_back(from);
+
+        while let Some(current) = queue.pop_front() {
+            if current == to {
+                return true;
+            }
+            for step in [IVec2::X, IVec2::NEG_X, IVec2::Y, IVec2::NEG_Y] {
+                let next = current + step;
+                if !map.in_bounds(next) {
+                    continue;
+                }
+                let index = map.idx(next);
+                if seen[index] || map.tiles[index] == Tile::Wall {
+                    continue;
+                }
+                seen[index] = true;
+                queue.push_back(next);
+            }
+        }
+        false
+    }
+
+    fn stairs_of(map: &Map) -> IVec2 {
+        for y in 0..map.h {
+            for x in 0..map.w {
+                let p = IVec2::new(x, y);
+                if map.tiles[map.idx(p)] == Tile::Stairs {
+                    return p;
+                }
+            }
+        }
+        panic!("no stairs in this cellar");
+    }
+
+    #[test]
+    fn every_cellar_is_solvable() {
+        let mut seed = SEED;
+        for run in 0..12 {
+            let (map, state) = build(seed, 0);
+            assert!(
+                reachable(&map, state.player, state.relic_at),
+                "run {run}: the relic is walled off"
+            );
+            assert!(
+                reachable(&map, state.player, stairs_of(&map)),
+                "run {run}: the stairs are walled off"
+            );
+            seed = seed.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        }
+    }
+
+    #[test]
+    fn every_shadow_starts_on_floor() {
+        let mut seed = SEED;
+        for _ in 0..12 {
+            let (map, state) = build(seed, 1);
+            for shadow in state.shadows.iter() {
+                assert!(
+                    map.at(shadow.pos) != Tile::Wall,
+                    "a shadow spawned inside a wall"
+                );
+                assert_ne!(shadow.pos, state.player, "a shadow spawned on the player");
+            }
+            seed = seed.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        }
+    }
+
+    #[test]
+    fn a_wall_blocks_sight() {
+        let map = Map {
+            w: 3,
+            h: 3,
+            tiles: vec![
+                Tile::Floor,
+                Tile::Wall,
+                Tile::Floor,
+                Tile::Floor,
+                Tile::Floor,
+                Tile::Floor,
+                Tile::Floor,
+                Tile::Floor,
+                Tile::Floor,
+            ],
+            lit: vec![false; 9],
+            seen: vec![false; 9],
+        };
+
+        assert!(!line_of_sight(&map, IVec2::new(0, 0), IVec2::new(2, 0)));
+        assert!(line_of_sight(&map, IVec2::new(0, 1), IVec2::new(1, 2)));
+    }
 }

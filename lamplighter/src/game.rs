@@ -47,6 +47,13 @@ impl ShadowKind {
     }
 }
 
+/// A planted lamp. Radius is per-lamp now, so there are two kinds on the floor.
+#[derive(Clone, Copy)]
+pub struct Lamp {
+    pub pos: IVec2,
+    pub radius: i32,
+}
+
 #[derive(Clone, Copy)]
 pub struct Shadow {
     pub pos: IVec2,
@@ -61,9 +68,11 @@ pub struct Run {
     pub oil: i32,
     pub relic: bool,
     pub relic_at: IVec2,
-    pub lamps: Vec<IVec2>,
+    pub lamps: Vec<Lamp>,
     pub jars: Vec<IVec2>,
     pub jars_taken: Vec<bool>,
+    pub jar_value: Vec<i32>,
+    pub has_vault: bool,
     pub phase: Phase,
     pub message: String,
     pub seed: u64,
@@ -83,6 +92,8 @@ impl Run {
             lamps: Vec::new(),
             jars: Vec::new(),
             jars_taken: Vec::new(),
+            jar_value: Vec::new(),
+            has_vault: false,
             phase: Phase::Title,
             message: String::from("Take the relic. Reach the stairs. Keep your oil."),
             seed,
@@ -124,19 +135,27 @@ pub fn handle_input(
     mut map: ResMut<Map>,
     mut best: ResMut<Best>,
 ) {
-    // ---- plant a lamp
-    if keys.just_pressed(KeyCode::KeyE) {
+    // ---- plant a lamp: E is small and cheap, Q is wide and expensive
+    let plant = if keys.just_pressed(KeyCode::KeyE) {
+        Some((LAMP_COST, LAMP_RADIUS, "lamp"))
+    } else if keys.just_pressed(KeyCode::KeyQ) {
+        Some((WIDE_LAMP_COST, WIDE_LAMP_RADIUS, "wide lamp"))
+    } else {
+        None
+    };
+
+    if let Some((cost, radius, name)) = plant {
         let here = run.player;
-        let already = run.lamps.iter().any(|lamp| *lamp == here);
+        let already = run.lamps.iter().any(|lamp| lamp.pos == here);
         if already {
             run.message = String::from("There is already a lamp here.");
-        } else if run.oil < LAMP_COST {
-            run.message = String::from("Not enough oil for a lamp.");
+        } else if run.oil < cost {
+            run.message = format!("Not enough oil for a {name} ({cost}).");
         } else {
-            run.oil -= LAMP_COST;
-            run.lamps.push(here);
+            run.oil -= cost;
+            run.lamps.push(Lamp { pos: here, radius });
             play(&mut commands, &sfx, &sfx.lamp);
-            run.message = String::from("You plant a lamp. This ground is yours.");
+            run.message = format!("You plant a {name}. This ground is yours.");
             recompute_light(&mut map, &run);
         }
         return;
@@ -178,9 +197,14 @@ pub fn handle_input(
     for index in 0..run.jars.len() {
         if !run.jars_taken[index] && run.jars[index] == target {
             run.jars_taken[index] = true;
-            run.oil += OIL_PER_JAR;
+            let value = run.jar_value.get(index).copied().unwrap_or(OIL_PER_JAR);
+            run.oil += value;
             play(&mut commands, &sfx, &sfx.jar);
-            run.message = format!("You find a jar of oil. +{OIL_PER_JAR}.");
+            run.message = if value > OIL_PER_JAR {
+                format!("The vault. +{value} oil.")
+            } else {
+                format!("You find a jar of oil. +{value}.")
+            };
         }
     }
 
@@ -232,8 +256,8 @@ pub fn shadow_step(
             let mut smashed = false;
             for step in [IVec2::X, IVec2::NEG_X, IVec2::Y, IVec2::NEG_Y] {
                 let target = shadow.pos + step;
-                if run.lamps.iter().any(|lamp| *lamp == target) {
-                    run.lamps.retain(|lamp| *lamp != target);
+                if run.lamps.iter().any(|lamp| lamp.pos == target) {
+                    run.lamps.retain(|lamp| lamp.pos != target);
                     smashed = true;
                     break;
                 }

@@ -33,6 +33,16 @@ heat resets, they vanish.
 
 Let the heat drop to zero on its own and they give up and despawn.
 
+## Tests
+
+```
+cargo test -p wanderer
+```
+
+- **shards are distinct and spread** — ten seeds, no two shards closer than 30 units
+- **shards sit on road lines** — they can't spawn inside a building
+- **different seeds give different hunts**
+
 ## The minimap
 
 Top-right panel: gold dots are shards (they vanish when collected), red dots are
@@ -48,10 +58,15 @@ worth avoiding. The HUD shows the clock and
 the state: `COMPLETE` when the last shard is in hand, `TIME UP` when the clock
 runs out. `R` restarts with a fresh clock, fresh shards and a clean record.
 
-Cops now navigate the street grid instead of driving at you in a straight line:
-they line up on an x-axis road, run down it, then turn onto a z-axis road, and
-only aim directly at you once they're within 14 units. That's what stops them
-piling into the same building corner every time.
+Cops breadth-first search the 6×6 grid of road intersections and drive node to
+node, so they take the corner you took instead of grinding into the building
+between you. Within 14 units they break off the grid and come straight at you.
+
+The city itself is regenerated each run — streets, buildings and shard positions
+all come from the run's seed, so `R` is a new place, not the same place with new
+dots.
+
+Your best time persists in `%APPDATA%\wanderer\record.txt`.
 
 ## Sound
 

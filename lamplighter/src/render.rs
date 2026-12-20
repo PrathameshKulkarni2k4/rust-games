@@ -249,7 +249,7 @@ pub fn refresh_tiles(
                 }
                 Tile::Floor => {
                     let here = IVec2::new(i as i32 % map.w, i as i32 / map.w);
-                    if run.lamps.iter().any(|lamp| *lamp == here) {
+                    if run.lamps.iter().any(|lamp| lamp.pos == here) {
                         art.lamp.clone()
                     } else if map.lit[i] {
                         art.lit.clone()

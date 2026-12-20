@@ -32,7 +32,7 @@ pub fn update_hud(run: Res<Run>, best: Res<Best>, mut texts: Query<&mut Text, Wi
             "depth {}   oil {}   light {}   lamps {}   relic {}   cellar {}\n\
              hunting you: {}\n\
              {}\n\
-             WASD step   E lamp   ESC pause   M mute   {record}",
+             WASD step   E lamp ({})   Q wide ({})   ESC pause   M mute   {record}",
             run.depth + 1,
             run.oil,
             light_radius(&run),
@@ -40,7 +40,9 @@ pub fn update_hud(run: Res<Run>, best: Res<Best>, mut texts: Query<&mut Text, Wi
             if run.relic { "TAKEN" } else { "not yet" },
             run.seed % 10_000,
             shadow_roster(&run),
-            run.message
+            if run.has_vault { format!("{} (vault here)", run.message) } else { run.message.clone() },
+            crate::config::LAMP_COST,
+            crate::config::WIDE_LAMP_COST
         ),
         Phase::Paused => format!(
             "PAUSED\n\n{}\n\nESC to resume",

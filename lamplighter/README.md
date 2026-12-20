@@ -23,6 +23,10 @@ The P0 slice proved the loop. P1 makes it a game:
 - **Relic weight** — once you pick it up, every step costs 2 oil instead of 1.
   The trip out is always the dangerous half.
 - **Oil jars** — three in the cellar, +25 each, and they're finite.
+- **A vault every third cellar** — one cache worth 60 oil, deeper than the rest.
+  The HUD says `(vault here)` when you're on a vault floor.
+- **Two lamp kinds** — small and cheap, or wide and expensive. A wide lamp is
+  what you plant when a brute is already in the room.
 - **Seeded runs** — the seed is shown in the HUD; `R` advances it.
 
 - **Three kinds of shadow**, cycling with depth — and each one changes how you
@@ -54,7 +58,8 @@ becoming noise.
 |---|---|
 | `SPACE` / `ENTER` | start from the title screen |
 | `WASD` / arrows | step one tile |
-| `E` | plant a lamp here (20 oil) |
+| `E` | plant a lamp here — 20 oil, radius 3 |
+| `Q` | plant a **wide** lamp — 35 oil, radius 5 |
 | `ESC` / `P` | pause and resume |
 | `R` | descend again after a run ends |
 
@@ -109,6 +114,19 @@ once per move. The renderer reads it, the shadow AI reads it, the fog reads it.
 
 **The map is data, not entities.** Movement is an index lookup. No physics, no
 colliders, no float drift — a grid game should be a grid.
+
+## Tests
+
+```
+cargo test -p lamplighter
+```
+
+Three checks that matter more than any of the code:
+
+- **every cellar is solvable** — twelve consecutive seeds, relic and stairs both
+  reachable from the start
+- **every shadow starts on floor**, and never on the player
+- **a wall blocks sight** — a hand-built 3x3 map, one wall, two assertions
 
 ## Balance notes
 
