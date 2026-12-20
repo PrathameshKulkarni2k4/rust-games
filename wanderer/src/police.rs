@@ -212,18 +212,6 @@ fn next_waypoint(from: Vec3, to: Vec3) -> Vec3 {
     Vec3::new(ROAD_LINES[node % n], 1.0, ROAD_LINES[node / n])
 }
 
-pub fn snap_to_road(value: f32) -> f32 {
-    let mut best = ROAD_LINES[0];
-    let mut best_distance = (value - best).abs();
-    for line in ROAD_LINES.iter() {
-        let distance = (value - *line).abs();
-        if distance < best_distance {
-            best_distance = distance;
-            best = *line;
-        }
-    }
-    best
-}
 
 pub fn busted(
     mut commands: Commands,
