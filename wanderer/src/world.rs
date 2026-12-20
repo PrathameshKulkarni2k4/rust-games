@@ -7,6 +7,7 @@
 use bevy::prelude::*;
 
 use crate::camera::ThirdPersonCamera;
+use crate::feedback::{hit, Feedback};
 use crate::car::Car;
 use crate::config::*;
 use crate::player::Player;
@@ -282,6 +283,17 @@ pub fn setup(
     commands.insert_resource(art);
 }
 
+/// Sets the taskbar icon. One line, isolated, so if the field name ever changes
+/// it fails here and nowhere else.
+pub fn set_icon(
+    mut windows: Query<&mut Window, With<bevy::window::PrimaryWindow>>,
+    assets: Res<AssetServer>,
+) {
+    if let Ok(mut window) = windows.single_mut() {
+        window.icon = Some(assets.load("icon.png"));
+    }
+}
+
 pub fn spin_shards(time: Res<Time>, mut shards: Query<&mut Transform, With<Shard>>) {
     for mut transform in &mut shards {
         transform.rotate_y(1.6 * time.delta_secs());
@@ -291,6 +303,7 @@ pub fn spin_shards(time: Res<Time>, mut shards: Query<&mut Transform, With<Shard
 pub fn collect_shards(
     mut commands: Commands,
     sfx: Res<Sfx>,
+    mut feedback: ResMut<Feedback>,
     mut progress: ResMut<Progress>,
     players: Query<&Transform, With<Player>>,
     mut shards: Query<(&Transform, &mut Visibility), (With<Shard>, Without<Player>)>,
@@ -306,9 +319,11 @@ pub fn collect_shards(
         if player.translation.distance(transform.translation) < PICKUP_RADIUS {
             *visibility = Visibility::Hidden;
             play(&mut commands, &sfx, &sfx.pickup);
+            hit(&mut feedback, 0.22, 0.12);
             progress.collected += 1;
             progress.message = if progress.collected >= progress.total {
                 progress.state = RunState::Won;
+                hit(&mut feedback, 0.5, 0.35);
                 crate::save::record_win(progress.time_left);
                 String::from("All five found.")
             } else {
@@ -322,7 +337,7 @@ pub struct WorldPlugin;
 
 impl Plugin for WorldPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, setup).add_systems(
+        app.add_systems(Startup, (setup, set_icon).chain()).add_systems(
             Update,
             (spin_shards, collect_shards)
                 .run_if(playing)

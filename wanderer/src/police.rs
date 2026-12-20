@@ -10,6 +10,7 @@ use crate::player::Player;
 use crate::ui::{playing, Progress};
 use crate::world::Art;
 use crate::shared::{GameSet, Mode};
+use crate::feedback::{hit, Feedback};
 use crate::sound::{play, Sfx};
 
 #[derive(Resource)]
@@ -216,6 +217,7 @@ fn next_waypoint(from: Vec3, to: Vec3) -> Vec3 {
 pub fn busted(
     mut commands: Commands,
     sfx: Res<Sfx>,
+    mut feedback: ResMut<Feedback>,
     mut wanted: ResMut<Wanted>,
     mut progress: ResMut<Progress>,
     players: Query<&Transform, (With<Player>, Without<Cop>)>,
@@ -244,6 +246,7 @@ pub fn busted(
         commands.entity(entity).despawn();
     }
     play(&mut commands, &sfx, &sfx.busted);
+    hit(&mut feedback, 0.7, 0.45);
     wanted.heat = 0.0;
     // being caught has to hurt, or there is no reason to run
     progress.time_left = (progress.time_left - BUST_PENALTY).max(0.0);

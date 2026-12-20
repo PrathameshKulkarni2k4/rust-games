@@ -1,0 +1,46 @@
+name: release
+
+# Builds both games as Windows executables when you push a tag like v0.1.0,
+# and attaches them to a GitHub release. This is what makes "downloadable"
+# true without needing a Windows machine in the loop.
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build both games
+        run: |
+          cargo build --release -p lamplighter
+          cargo build --release -p wanderer
+
+      - name: Package
+        shell: pwsh
+        run: |
+          foreach ($game in @("lamplighter", "wanderer")) {
+            $dir = "$game-windows"
+            New-Item -ItemType Directory -Force -Path $dir | Out-Null
+            Copy-Item "target/release/$game.exe" $dir
+            Copy-Item -Recurse "$game/assets" $dir
+            Copy-Item LICENSE $dir
+            Compress-Archive -Path $dir -DestinationPath "$game-windows.zip" -Force
+          }
+
+      - name: Attach to the release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            lamplighter-windows.zip
+            wanderer-windows.zip

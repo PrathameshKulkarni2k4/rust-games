@@ -16,6 +16,7 @@
 //!   police    heat, wanted level, patrol cars
 //!   physics   collision against buildings
 //!   minimap   the corner panel
+//!   feedback  screenshake and the flash overlay
 //!   ui        mission state and HUD
 //!   sound     generated clips
 //!
@@ -27,6 +28,7 @@
 mod camera;
 mod car;
 mod config;
+mod feedback;
 mod minimap;
 mod physics;
 mod player;
@@ -42,6 +44,7 @@ use bevy::prelude::*;
 
 use camera::CameraPlugin;
 use car::CarPlugin;
+use feedback::FeedbackPlugin;
 use minimap::MinimapPlugin;
 use physics::PhysicsPlugin;
 use player::PlayerPlugin;
@@ -88,6 +91,7 @@ fn main() {
             UiPlugin,
             MinimapPlugin,
             SoundPlugin,
+            FeedbackPlugin,
         ))
         .run();
 }

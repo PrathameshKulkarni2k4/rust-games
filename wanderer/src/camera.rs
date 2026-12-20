@@ -7,6 +7,7 @@ use bevy::prelude::*;
 use crate::car::Car;
 use crate::config::*;
 use crate::player::Player;
+use crate::feedback::{shake_offset, Feedback};
 use crate::world::Obstacle;
 use crate::shared::{GameSet, Mode};
 
@@ -16,6 +17,7 @@ pub struct ThirdPersonCamera;
 pub fn follow_camera(
     mode: Res<Mode>,
     time: Res<Time>,
+    feedback: Res<Feedback>,
     players: Query<&Transform, (With<Player>, Without<ThirdPersonCamera>, Without<Car>)>,
     cars: Query<(&Transform, &Car), (Without<ThirdPersonCamera>, Without<Player>)>,
     obstacles: Query<
@@ -56,7 +58,7 @@ pub fn follow_camera(
     // Pull the *target* out of any building before easing toward it. Clamping the
     // result instead makes the follow and the clearance fight each frame, which
     // reads as the camera shivering against a wall.
-    let wanted = pull_clear(focus, wanted, &obstacles);
+    let wanted = pull_clear(focus, wanted, &obstacles) + shake_offset(&feedback, time.elapsed_secs());
 
     let blend = (lag * time.delta_secs()).min(1.0);
     camera.translation = camera.translation.lerp(wanted, blend);

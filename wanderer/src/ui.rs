@@ -80,7 +80,7 @@ pub fn update_hud(
 
     let body = match progress.state {
         RunState::Title => format!(
-            "WANDERER\n\n\
+            "WANDERER v{}\n\n\
              A city, a car, five shards, and {:.0} seconds.\n\
              Speed builds heat. Heat brings patrols. Being caught costs {}s.\n\n\
              WASD      walk / drive\n\
@@ -90,6 +90,7 @@ pub fn update_hud(
              M         mute\n\n\
              {record}\n\n\
              PRESS SPACE TO START",
+            env!("CARGO_PKG_VERSION"),
             MISSION_TIME,
             BUST_PENALTY as i32
         ),
@@ -103,7 +104,8 @@ pub fn update_hud(
                 level => "*".repeat(level as usize),
             };
             format!(
-                "WANDERER   {}/{} shards   wanted: {}   {:.0}s   {}\n{}\n{}\nWASD   SPACE jump   F car   ESC pause   M mute",
+                "WANDERER v{}   {}/{} shards   wanted: {}   {:.0}s   {}\n{}\n{}\nWASD   SPACE jump   F car   ESC pause   M mute",
+                env!("CARGO_PKG_VERSION"),
                 progress.collected,
                 progress.total,
                 stars,
