@@ -18,6 +18,7 @@
 //!   minimap   the corner panel
 //!   feedback  screenshake and the flash overlay
 //!   sky       day/night cycle and headlights
+//!   crowd     pedestrians
 //!   effects   skid marks
 //!   ui        mission state and HUD
 //!   sound     generated clips
@@ -30,6 +31,7 @@
 mod camera;
 mod car;
 mod config;
+mod crowd;
 mod effects;
 mod feedback;
 mod minimap;
@@ -51,6 +53,7 @@ use bevy::time::Fixed;
 
 use camera::CameraPlugin;
 use car::CarPlugin;
+use crowd::CrowdPlugin;
 use config::FIXED_HZ;
 use effects::EffectsPlugin;
 use feedback::FeedbackPlugin;
@@ -112,6 +115,7 @@ fn main() {
             EffectsPlugin,
             RigPlugin,
             PerfPlugin,
+            CrowdPlugin,
         ))
         .run();
 }

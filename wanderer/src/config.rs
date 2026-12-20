@@ -81,6 +81,7 @@ pub const MINIMAP_MARGIN: f32 = 14.0;
 /// How much of the world the minimap shows, in world units, centred on you.
 pub const MINIMAP_VIEW: f32 = 150.0;
 pub const MAX_COPS: usize = 3;
+pub const MAX_PEDS: usize = 30;
 pub const MAX_SHARDS: usize = 5;
 
 // ---- starting positions

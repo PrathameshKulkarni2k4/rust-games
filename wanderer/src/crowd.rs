@@ -1,0 +1,87 @@
+//! Background population.
+//!
+//! Pedestrians walk a strip of pavement beside a road and bolt when a car comes
+//! at them fast. They exist to give the streets a sense of scale and life: a city
+//! with nobody in it reads as a level, not a place.
+//!
+//! Strips rather than loops: buildings reach the edge of their block, so no ring
+//! around a block is reliably clear, but the pavement beside a road is.
+//!
+//! They are pooled per run rather than spawned on demand - they carry
+//! `CityEntity`, so a new run rebuilds them along with the buildings.
+
+use bevy::prelude::*;
+use bevy::time::Fixed;
+
+use crate::car::Car;
+use crate::shared::GameSet;
+
+#[derive(Component)]
+pub struct Pedestrian {
+    /// Ends of the strip they pace between.
+    pub from: Vec3,
+    pub to: Vec3,
+    /// 0.0 at `from`, 1.0 at `to`.
+    pub t: f32,
+    /// +1 walking toward `to`, -1 walking back.
+    pub direction: f32,
+    /// Units per second.
+    pub speed: f32,
+    /// Seconds left of running away.
+    pub panic: f32,
+}
+
+pub fn walk_pedestrians(
+    time: Res<Time<Fixed>>,
+    cars: Query<(&Transform, &Car)>,
+    mut peds: Query<(&mut Pedestrian, &mut Transform)>,
+) {
+    let dt = time.delta_secs();
+    let car = cars
+        .single()
+        .ok()
+        .map(|(transform, car)| (transform.translation, car.speed.abs()));
+
+    for (mut ped, mut transform) in &mut peds {
+        ped.panic = (ped.panic - dt).max(0.0);
+
+        // a car coming at them fast is the only thing that matters
+        if let Some((car_position, car_speed)) = car {
+            let distance = car_position.distance(transform.translation);
+            if car_speed > 8.0 && distance < 12.0 {
+                ped.panic = 1.4;
+            }
+        }
+
+        let speed = ped.speed * if ped.panic > 0.0 { 2.8 } else { 1.0 };
+        let length = (ped.to - ped.from).length().max(0.1);
+
+        ped.t += ped.direction * speed * dt / length;
+        if ped.t >= 1.0 {
+            ped.t = 1.0;
+            ped.direction = -1.0;
+        } else if ped.t <= 0.0 {
+            ped.t = 0.0;
+            ped.direction = 1.0;
+        }
+
+        transform.translation = ped.from.lerp(ped.to, ped.t);
+
+        let heading = (ped.to - ped.from).normalize() * ped.direction;
+        if heading.length_squared() > 0.0001 {
+            let target = transform.translation + heading;
+            transform.look_at(target, Vec3::Y);
+        }
+    }
+}
+
+pub struct CrowdPlugin;
+
+impl Plugin for CrowdPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            FixedUpdate,
+            walk_pedestrians.in_set(GameSet::Movement),
+        );
+    }
+}

@@ -63,6 +63,8 @@ pub struct Art {
     pub head_mesh: Handle<Mesh>,
     pub trunk_mesh: Handle<Mesh>,
     pub canopy_mesh: Handle<Mesh>,
+    pub ped_mesh: Handle<Mesh>,
+    pub ped_materials: [Handle<StandardMaterial>; 3],
     pub skid_material: Handle<StandardMaterial>,
 }
 
@@ -235,6 +237,7 @@ fn spawn_street_furniture(
 pub fn spawn_city_props(commands: &mut Commands, art: &Art, seed: u64) {
     let buildings = spawn_city(commands, art, seed);
     spawn_road_paint(commands, art);
+    spawn_pedestrians(commands, art, &buildings, seed);
     spawn_street_furniture(
         commands,
         art,
@@ -244,6 +247,77 @@ pub fn spawn_city_props(commands: &mut Commands, art: &Art, seed: u64) {
         &art.trunk_mesh.clone(),
         &art.canopy_mesh.clone(),
     );
+}
+
+/// People pacing the pavement beside a road. Strips, not loops: a block's ring is
+/// usually blocked by its own buildings, but the pavement next to a road is clear.
+fn spawn_pedestrians(
+    commands: &mut Commands,
+    art: &Art,
+    buildings: &[(f32, f32, f32, f32)],
+    seed: u64,
+) {
+    let mut rng = Rng(seed ^ 0x51ED_2701);
+    let half = (BLOCKS_PER_SIDE - 1) as f32 / 2.0;
+    let offset = 6.4;
+    let reach = 8.0;
+    let mut placed = 0;
+
+    let clear = |x: f32, z: f32| -> bool {
+        buildings
+            .iter()
+            .all(|(bx, bz, hw, hd)| (x - bx).abs() > hw + 0.7 || (z - bz).abs() > hd + 0.7)
+    };
+
+    for gx in 0..BLOCKS_PER_SIDE {
+        for gz in 0..BLOCKS_PER_SIDE {
+            if placed >= MAX_PEDS {
+                break;
+            }
+            let centre_x = (gx as f32 - half) * PITCH;
+            let centre_z = (gz as f32 - half) * PITCH;
+
+            // four pavement points around the block, one per side
+            let sides = [
+                (centre_x + offset, centre_z, Vec3::Z),
+                (centre_x - offset, centre_z, Vec3::Z),
+                (centre_x, centre_z + offset, Vec3::X),
+                (centre_x, centre_z - offset, Vec3::X),
+            ];
+
+            for (x, z, axis) in sides {
+                if placed >= MAX_PEDS {
+                    break;
+                }
+                if !clear(x, z) {
+                    continue;
+                }
+
+                let from = Vec3::new(x, 0.9, z) - axis * reach;
+                let to = Vec3::new(x, 0.9, z) + axis * reach;
+                if !clear(from.x, from.z) || !clear(to.x, to.z) {
+                    continue;
+                }
+
+                commands.spawn((
+                    Mesh3d(art.ped_mesh.clone()),
+                    MeshMaterial3d(art.ped_materials[(rng.next() * 3.0) as usize % 3].clone()),
+                    Transform::from_xyz(x, 0.9, z),
+                    Visibility::Visible,
+                    CityEntity,
+                    crate::crowd::Pedestrian {
+                        from,
+                        to,
+                        t: rng.next(),
+                        direction: if rng.next() < 0.5 { 1.0 } else { -1.0 },
+                        speed: 1.3 + rng.next() * 0.9,
+                        panic: 0.0,
+                    },
+                ));
+                placed += 1;
+            }
+        }
+    }
 }
 
 /// Dashed centre lines down every road. Cheap, and they do more for "this is a
@@ -468,6 +542,24 @@ pub fn setup(
         head_mesh: cube.clone(),
         trunk_mesh: cube.clone(),
         canopy_mesh: meshes.add(Sphere::new(0.5)),
+        ped_mesh: meshes.add(Capsule3d::new(0.28, 1.24)),
+        ped_materials: [
+            materials.add(StandardMaterial {
+                base_color: Color::srgb(0.72, 0.58, 0.44),
+                perceptual_roughness: 0.7,
+                ..default()
+            }),
+            materials.add(StandardMaterial {
+                base_color: Color::srgb(0.30, 0.42, 0.58),
+                perceptual_roughness: 0.7,
+                ..default()
+            }),
+            materials.add(StandardMaterial {
+                base_color: Color::srgb(0.58, 0.32, 0.34),
+                perceptual_roughness: 0.7,
+                ..default()
+            }),
+        ],
         skid_material: materials.add(StandardMaterial {
             base_color: Color::srgb(0.07, 0.07, 0.08),
             perceptual_roughness: 0.9,
