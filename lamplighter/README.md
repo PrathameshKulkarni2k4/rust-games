@@ -3,87 +3,83 @@
 A top-down roguelike in Rust + Bevy 0.20, where **light is a currency you spend to
 buy ground**.
 
-You are the lamplighter of a town that loses the sun. Your hand lamp burns oil
-with every step, and its light shrinks as the oil runs down — from a radius of 3
-tiles, to 2, to 1, to nothing. Shadows cannot stand in light, so they route around
-it. When every route is lit, they push through and burn for it.
+You are the lamplighter of a town that loses the sun. Each night you descend into
+a cellar you have never seen, with a can of oil. Every step burns oil. The hand
+lamp shrinks as it empties — radius 3, then 2, then 1, then nothing. Shadows
+cannot stand in light, so they route around it, and they burn if they push
+through.
 
-Take the relic. Reach the stairs. Keep your oil.
+## Status: P1
 
-## Status: P0 vertical slice
+The P0 slice proved the loop. P1 makes it a game:
 
-Playable end to end on a hand-written cellar. Win, lose, restart all work. This
-exists to answer one question: **is the core loop fun before any content is
-added?** If it isn't, no amount of levels or art would save it.
+- **Procedural cellars** — 9 rooms joined by corridors, from a seed. `R` descends
+  somewhere new, so every run is a different place.
+- **Planted lamps** — press `E` to leave a permanent lamp on your tile. It costs
+  20 oil and lights a 3-tile radius forever. Shadows path around it. This is the
+  mechanic the whole design rests on: a lamp is terrain you paid for.
+- **Fog of war** — you only see what your light touches. What you've seen stays
+  dimly visible; what you haven't is black.
+- **Relic weight** — once you pick it up, every step costs 2 oil instead of 1.
+  The trip out is always the dangerous half.
+- **Oil jars** — three in the cellar, +25 each, and they're finite.
+- **Seeded runs** — the seed is shown in the HUD; `R` advances it.
 
-Working now:
-
-- Grid movement, one step per key press
-- Hand lamp: oil drains per step, light radius shrinks at 40 and 20 oil
-- Light blocked by walls (Bresenham line of sight)
-- A shadow that breadth-first searches around lit tiles, and falls back to
-  pushing through light when it has no other route
-- Relic pickup, sealed stairs, oil pickups, death by oil or by shadow
-- Restart with `R`
-
-Not built yet: procedural cellars, planted lamps, fog of war, multiple shadow
-types, sound, menus. See `docs/LAMPLIGHTER_PLAN.md` in the repo root.
+Still missing: multiple shadow types, a vault floor, unlockable lamp types, sound,
+menus. See `docs/LAMPLIGHTER_PLAN.md`.
 
 ## Controls
 
 | Key | Action |
 |---|---|
 | `WASD` / arrows | step one tile |
-| `R` | restart |
+| `E` | plant a lamp here (20 oil) |
+| `R` | descend into a new cellar |
 
 ## Run it
 
 ```
-cargo run
+cargo run -p lamplighter
 ```
 
-Needs Rust 1.97.1 or newer.
+From the repo root. Needs Rust 1.97.1+.
 
-## How the code is laid out
+## The rules, in one place
 
-Everything is in `src/main.rs` (~610 lines) on purpose: one file you can read in
-a sitting, no module indirection until it actually hurts.
+1. Take the relic, then reach the stairs. The stairs are sealed until you have it.
+2. Every step costs 1 oil — 2 once you're carrying the relic.
+3. Oil is also your light: above 40 you see 3 tiles, above 20 you see 2, else 1.
+4. At 0 oil, the lamp dies and the run ends.
+5. Shadows cannot enter lit tiles. If every route is lit, they push through and
+   take the burn; three turns of that and they re-form far away.
+6. If a shadow reaches your tile, the run ends.
+7. Lamps are permanent light you buy. They also eat the oil you need to escape.
+
+## How the code works
 
 | Part | What it does |
 |---|---|
-| `MAP_ROWS` | The cellar as ASCII. `#` wall, `.` floor, `S` start, `E` stairs, `r` relic, `o` oil, `x` shadow spawn |
-| `Map` | Grid + a parallel `lit: Vec<bool>` recomputed on every move |
+| `build(seed)` | Carves 9 rooms, joins them with L-corridors, places relic/stairs/shadow/jars |
+| `Rng` | A one-line LCG — deterministic, no `rand` crate |
 | `line_of_sight` | Integer Bresenham; walls block light |
-| `recompute_light` | Disc of light around the player, one pass per move — not per frame |
-| `shadow_next` | BFS from the shadow over walkable, unlit tiles; returns the first step |
-| `greedy_step` | Fallback when the light has sealed every route |
-| `Run` | Player tile, shadow tile, oil, relic, phase, message |
-| `refresh_tiles` | Recolours tile entities by swapping materials — never respawns them |
+| `recompute_light` | Union of the hand lamp and every planted lamp; also fills the `seen` grid |
+| `shadow_next` | BFS over walkable, unlit tiles; returns the first step |
+| `greedy_step` | Fallback when light has sealed every route |
+| `refresh_tiles` | Recolours one entity per tile — unseen, dim, lit, lamp, stairs |
+| `restart` | New seed, new map, same entities reused |
 
-### Three decisions worth copying
+### The two decisions that matter
 
-1. **The map is data, not entities.** Collision is an index lookup into a `Vec`,
-   so there is no physics, no float drift, no collider tuning.
-2. **Light is a resource, not a light source.** A `Vec<bool>` the size of the map.
-   The renderer reads it, the shadow AI reads it, the HUD reads it. One source of
-   truth, recomputed once per move.
-3. **Shadows re-plan on a timer, not every frame.** 0.34s between steps. A BFS on
-   a 25×17 grid is ~425 tiles — free — and the delay is what makes them feel like
-   they are thinking rather than tracking you.
+**Light is a resource, not an entity.** A `Vec<bool>` the size of the map, rebuilt
+once per move. The renderer reads it, the shadow AI reads it, the fog reads it.
 
-## Tuning
+**The map is data, not entities.** Movement is an index lookup. No physics, no
+colliders, no float drift — a grid game should be a grid.
 
-At the top of `src/main.rs`:
+## Balance notes
 
-| Constant | Effect |
-|---|---|
-| `START_OIL` | how long you can explore; 70 is tight |
-| `SHADOW_INTERVAL` | 0.34s between steps; lower is crueller |
-| `SHADOW_HP` | how many turns it survives in light before burning away |
-| `radius_for` | the oil thresholds where your light shrinks |
-
-## Next
-
-The plan's P1: procedural cellars, planted lamps (permanent light you pay for),
-relic weight, fog of war, seeded runs. That is the step where this stops being a
-slice and becomes a game.
+Every generated cellar was checked before shipping: the relic and stairs are
+reachable from the start, and the shortest route costs between 37 and 81 oil
+against a starting 80 plus up to 75 from jars. Tight, sometimes requiring a jar —
+which is the intended pressure, but it means a run can be lost to greed rather
+than to a mistake. If that feels unfair, raise `START_OIL`.

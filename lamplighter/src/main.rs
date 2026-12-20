@@ -1,49 +1,44 @@
-//! LAMPLIGHTER — P0 vertical slice.
+//! LAMPLIGHTER — P1.
 //!
-//! You are the lamplighter of a town that loses the sun. The hand lamp burns oil
-//! with every step, and its light shrinks as the oil runs down. Shadows cannot
-//! stand in light, so they route around it — but they will push through and take
-//! the burn if that is the only way to reach you.
+//! A top-down roguelike where light is a currency you spend to buy ground.
 //!
-//! Take the relic, reach the stairs, keep your oil.
+//! You are the lamplighter of a town that loses the sun. Each night you descend
+//! into a cellar you have never seen, with a can of oil. Every step burns oil,
+//! and the hand lamp shrinks as it empties. Shadows cannot stand in light, so
+//! they route around it — and your planted lamps are walls you paid for.
 //!
-//! Controls:  WASD / arrows to step,  R to restart.
+//! Take the relic. Reach the stairs. Keep enough oil to get out.
 //!
-//! Run:  cargo run
+//! Controls:  WASD / arrows step,  E plant a lamp,  R descend somewhere new.
+//!
+//! Run:  cargo run -p lamplighter
 
 use std::collections::VecDeque;
 
 use bevy::prelude::*;
 use bevy::text::FontSize;
 
-const TILE: f32 = 40.0;
-const START_OIL: i32 = 70;
-const SHADOW_INTERVAL: f32 = 0.34;
+// ------------------------------------------------------------------- tuning
+
+const MAP_W: i32 = 45;
+const MAP_H: i32 = 31;
+const TILE: f32 = 20.0;
+
+const START_OIL: i32 = 80;
+const OIL_PER_JAR: i32 = 25;
+const LAMP_COST: i32 = 20;
+const LAMP_RADIUS: i32 = 3;
+const RELIC_STEP_COST: i32 = 2;
+
+const SHADOW_INTERVAL: f32 = 0.30;
 const SHADOW_HP: i32 = 3;
 
-/// The cellar, hand-written for the slice. `#` wall, `.` floor, `S` start,
-/// `E` stairs, `r` relic, `o` oil, `x` where the shadow begins.
-const MAP_ROWS: [&str; 17] = [
-    "#########################",
-    "#S....#........#........#",
-    "#.....#........#....o...#",
-    "#.....#........#........#",
-    "#.....#........#........#",
-    "#####.#...####.#.########",
-    "#.......#....#.#........#",
-    "#.......#....#.#...r....#",
-    "#.......#....#.#........#",
-    "#.......#....#.#........#",
-    "#.......######.#.########",
-    "#..............#........#",
-    "#.....x........#........#",
-    "#..............#........#",
-    "#..............#........#",
-    "#.....................E.#",
-    "#########################",
-];
+const ROOM_COUNT: i32 = 9;
+const MAX_JARS: usize = 4;
 
-// ------------------------------------------------------------------- the map
+const SEED: u64 = 0x5EED_1234_ABCD_9876;
+
+// --------------------------------------------------------------- the cellar
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Tile {
@@ -58,6 +53,7 @@ struct Map {
     h: i32,
     tiles: Vec<Tile>,
     lit: Vec<bool>,
+    seen: Vec<bool>,
 }
 
 impl Map {
@@ -78,38 +74,24 @@ impl Map {
     }
 }
 
-fn build_map() -> Map {
-    let h = MAP_ROWS.len() as i32;
-    let w = MAP_ROWS[0].len() as i32;
-    let mut tiles = Vec::new();
-    for row in MAP_ROWS.iter() {
-        for ch in row.chars() {
-            tiles.push(match ch {
-                '#' => Tile::Wall,
-                'E' => Tile::Stairs,
-                _ => Tile::Floor,
-            });
-        }
-    }
-    let lit = vec![false; tiles.len()];
-    Map { w, h, tiles, lit }
-}
+/// Deterministic generator: same seed, same cellar, no `rand` crate.
+struct Rng(u64);
 
-fn find_symbol(sym: char) -> IVec2 {
-    for (y, row) in MAP_ROWS.iter().enumerate() {
-        for (x, ch) in row.chars().enumerate() {
-            if ch == sym {
-                return IVec2::new(x as i32, y as i32);
-            }
-        }
+impl Rng {
+    fn next(&mut self) -> f32 {
+        self.0 = self
+            .0
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        ((self.0 >> 40) as f32) / 16_777_216.0
     }
-    IVec2::ZERO
-}
 
-fn symbol_at(p: IVec2) -> Option<char> {
-    MAP_ROWS
-        .get(p.y as usize)
-        .and_then(|row| row.chars().nth(p.x as usize))
+    fn range(&mut self, low: i32, high: i32) -> i32 {
+        if high <= low {
+            return low;
+        }
+        low + (self.next() * (high - low) as f32) as i32
+    }
 }
 
 fn world_of(p: IVec2, w: i32, h: i32) -> Vec2 {
@@ -117,6 +99,140 @@ fn world_of(p: IVec2, w: i32, h: i32) -> Vec2 {
         (p.x as f32 - (w as f32 - 1.0) / 2.0) * TILE,
         ((h as f32 - 1.0) / 2.0 - p.y as f32) * TILE,
     )
+}
+
+// ---------------------------------------------------------------- run state
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Phase {
+    Playing,
+    Dead,
+    Won,
+}
+
+#[derive(Resource)]
+struct Run {
+    player: IVec2,
+    shadow: IVec2,
+    shadow_hp: i32,
+    oil: i32,
+    relic: bool,
+    relic_at: IVec2,
+    lamps: Vec<IVec2>,
+    jars: Vec<IVec2>,
+    jars_taken: Vec<bool>,
+    phase: Phase,
+    message: String,
+    seed: u64,
+    steps: u32,
+}
+
+impl Run {
+    fn fresh(seed: u64) -> Self {
+        Run {
+            player: IVec2::ZERO,
+            shadow: IVec2::ZERO,
+            shadow_hp: SHADOW_HP,
+            oil: START_OIL,
+            relic: false,
+            relic_at: IVec2::ZERO,
+            lamps: Vec::new(),
+            jars: Vec::new(),
+            jars_taken: Vec::new(),
+            phase: Phase::Playing,
+            message: String::from("Take the relic. Reach the stairs. Keep your oil."),
+            seed,
+            steps: 0,
+        }
+    }
+}
+
+/// Generate a cellar and fill in where everything starts.
+fn build(seed: u64) -> (Map, Run) {
+    let mut rng = Rng(seed);
+    let count = (MAP_W * MAP_H) as usize;
+    let mut tiles = vec![Tile::Wall; count];
+    let mut rooms: Vec<(i32, i32, i32, i32)> = Vec::new();
+
+    let carve = |tiles: &mut Vec<Tile>, x: i32, y: i32| {
+        if x > 0 && y > 0 && x < MAP_W - 1 && y < MAP_H - 1 {
+            tiles[(y * MAP_W + x) as usize] = Tile::Floor;
+        }
+    };
+
+    for _ in 0..ROOM_COUNT {
+        let w = rng.range(5, 11);
+        let h = rng.range(4, 8);
+        let x = rng.range(1, MAP_W - w - 1);
+        let y = rng.range(1, MAP_H - h - 1);
+
+        for yy in y..(y + h) {
+            for xx in x..(x + w) {
+                carve(&mut tiles, xx, yy);
+            }
+        }
+        rooms.push((x, y, w, h));
+    }
+
+    // L-shaped corridors between consecutive room centres, so the cellar is
+    // always connected no matter where the rooms landed.
+    for i in 1..rooms.len() {
+        let (ax, ay) = (
+            rooms[i - 1].0 + rooms[i - 1].2 / 2,
+            rooms[i - 1].1 + rooms[i - 1].3 / 2,
+        );
+        let (bx, by) = (rooms[i].0 + rooms[i].2 / 2, rooms[i].1 + rooms[i].3 / 2);
+
+        for x in ax.min(bx)..=ax.max(bx) {
+            carve(&mut tiles, x, ay);
+        }
+        for y in ay.min(by)..=ay.max(by) {
+            carve(&mut tiles, bx, y);
+        }
+    }
+
+    let centre = |room: &(i32, i32, i32, i32)| IVec2::new(room.0 + room.2 / 2, room.1 + room.3 / 2);
+
+    let player = centre(&rooms[0]);
+    let stairs = centre(&rooms[rooms.len() - 1]);
+    let relic_at = centre(&rooms[rooms.len() / 2]);
+    tiles[(stairs.y * MAP_W + stairs.x) as usize] = Tile::Stairs;
+
+    // the shadow starts in whichever room is furthest from you
+    let mut shadow = centre(&rooms[1]);
+    let mut furthest = 0;
+    for room in rooms.iter() {
+        let spot = centre(room);
+        let distance = (spot - player).abs().element_sum();
+        if distance > furthest {
+            furthest = distance;
+            shadow = spot;
+        }
+    }
+
+    let mut jars = Vec::new();
+    for index in [1usize, 2, 3] {
+        if index < rooms.len() && jars.len() < MAX_JARS {
+            jars.push(centre(&rooms[index]));
+        }
+    }
+
+    let map = Map {
+        w: MAP_W,
+        h: MAP_H,
+        tiles,
+        lit: vec![false; count],
+        seen: vec![false; count],
+    };
+
+    let mut run = Run::fresh(seed);
+    run.player = player;
+    run.shadow = shadow;
+    run.relic_at = relic_at;
+    run.jars_taken = vec![false; jars.len()];
+    run.jars = jars;
+
+    (map, run)
 }
 
 // ------------------------------------------------------------ light and sight
@@ -131,7 +247,6 @@ fn radius_for(oil: i32) -> i32 {
     }
 }
 
-/// Walk the line between two tiles; a wall in the way blocks the light.
 fn line_of_sight(map: &Map, a: IVec2, b: IVec2) -> bool {
     let mut x = a.x;
     let mut y = a.y;
@@ -161,37 +276,46 @@ fn line_of_sight(map: &Map, a: IVec2, b: IVec2) -> bool {
     }
 }
 
-/// Rebuild the lit grid: a disc of light, blocked by walls.
-fn recompute_light(map: &mut Map, centre: IVec2, radius: i32) {
-    let mut lit = vec![false; map.tiles.len()];
+/// Rebuild light from the hand lamp and every planted lamp, and remember
+/// everything that has ever been seen — that is the fog of war.
+fn recompute_light(map: &mut Map, run: &Run) {
+    let count = map.tiles.len();
+    let mut lit = vec![false; count];
+    let mut seen = map.seen.clone();
 
-    for y in (centre.y - radius)..=(centre.y + radius) {
-        for x in (centre.x - radius)..=(centre.x + radius) {
-            let p = IVec2::new(x, y);
-            if !map.in_bounds(p) {
-                continue;
-            }
-            let dx = (p.x - centre.x).abs();
-            let dy = (p.y - centre.y).abs();
-            if dx.max(dy) > radius {
-                continue;
-            }
-            if map.at(p) == Tile::Wall && p != centre {
-                continue;
-            }
-            if line_of_sight(map, centre, p) {
-                lit[map.idx(p)] = true;
+    let mut sources: Vec<(IVec2, i32)> = vec![(run.player, radius_for(run.oil))];
+    for lamp in run.lamps.iter() {
+        sources.push((*lamp, LAMP_RADIUS));
+    }
+
+    for (centre, radius) in sources {
+        for y in (centre.y - radius)..=(centre.y + radius) {
+            for x in (centre.x - radius)..=(centre.x + radius) {
+                let p = IVec2::new(x, y);
+                if !map.in_bounds(p) {
+                    continue;
+                }
+                if (p.x - centre.x).abs().max((p.y - centre.y).abs()) > radius {
+                    continue;
+                }
+                if !line_of_sight(map, centre, p) {
+                    continue;
+                }
+                let index = map.idx(p);
+                seen[index] = true;
+                if map.tiles[index] != Tile::Wall {
+                    lit[index] = true;
+                }
             }
         }
     }
 
     map.lit = lit;
+    map.seen = seen;
 }
 
-// -------------------------------------------------------------- shadow brains
+// ------------------------------------------------------------- shadow brains
 
-/// Breadth-first search over tiles the shadow is willing to stand on.
-/// Lit tiles are avoided, because standing in light burns.
 fn shadow_next(map: &Map, from: IVec2, to: IVec2) -> Option<IVec2> {
     if from == to {
         return None;
@@ -235,10 +359,9 @@ fn shadow_next(map: &Map, from: IVec2, to: IVec2) -> Option<IVec2> {
     None
 }
 
-/// When every route is lit, the shadow pushes through the nearest one anyway.
 fn greedy_step(map: &Map, from: IVec2, to: IVec2) -> Option<IVec2> {
     let mut best: Option<IVec2> = None;
-    let mut best_dist = i32::MAX;
+    let mut best_distance = i32::MAX;
 
     for step in [
         IVec2::new(1, 0),
@@ -250,9 +373,9 @@ fn greedy_step(map: &Map, from: IVec2, to: IVec2) -> Option<IVec2> {
         if !map.in_bounds(next) || map.tiles[map.idx(next)] == Tile::Wall {
             continue;
         }
-        let dist = (next.x - to.x).abs() + (next.y - to.y).abs();
-        if dist < best_dist {
-            best_dist = dist;
+        let distance = (next - to).abs().element_sum();
+        if distance < best_distance {
+            best_distance = distance;
             best = Some(next);
         }
     }
@@ -260,44 +383,7 @@ fn greedy_step(map: &Map, from: IVec2, to: IVec2) -> Option<IVec2> {
     best
 }
 
-// ---------------------------------------------------------------- run state
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Phase {
-    Playing,
-    Dead,
-    Won,
-}
-
-#[derive(Resource)]
-struct Run {
-    player: IVec2,
-    shadow: IVec2,
-    shadow_hp: i32,
-    oil: i32,
-    relic: bool,
-    oil_taken: bool,
-    phase: Phase,
-    message: String,
-}
-
-impl Run {
-    fn fresh() -> Self {
-        Run {
-            player: find_symbol('S'),
-            shadow: find_symbol('x'),
-            shadow_hp: SHADOW_HP,
-            oil: START_OIL,
-            relic: false,
-            oil_taken: false,
-            phase: Phase::Playing,
-            message: String::from("Take the relic. Reach the stairs. Keep your oil."),
-        }
-    }
-}
-
-#[derive(Resource)]
-struct ShadowClock(Timer);
+// --------------------------------------------------------------------- setup
 
 #[derive(Component)]
 struct PlayerSprite;
@@ -309,19 +395,20 @@ struct ShadowSprite;
 struct RelicSprite;
 
 #[derive(Component)]
-struct OilSprite;
+struct JarSprite(usize);
 
 #[derive(Component)]
 struct Hud;
+
+#[derive(Resource)]
+struct ShadowClock(Timer);
 
 #[derive(Resource)]
 struct TileEntities(Vec<Entity>);
 
 #[derive(Resource)]
 struct Art {
-    tile_mesh: Handle<Mesh>,
-    player_mesh: Handle<Mesh>,
-    shadow_mesh: Handle<Mesh>,
+    unseen: Handle<ColorMaterial>,
     wall: Handle<ColorMaterial>,
     dark: Handle<ColorMaterial>,
     lit: Handle<ColorMaterial>,
@@ -329,22 +416,25 @@ struct Art {
     stairs_open: Handle<ColorMaterial>,
     player: Handle<ColorMaterial>,
     shadow: Handle<ColorMaterial>,
+    lamp: Handle<ColorMaterial>,
+    relic: Handle<ColorMaterial>,
+    jar: Handle<ColorMaterial>,
 }
 
-// ---------------------------------------------------------------------- main
-
 fn main() {
+    let (map, run) = build(SEED);
+
     App::new()
         .add_plugins(DefaultPlugins.set(WindowPlugin {
             primary_window: Some(Window {
                 title: "LAMPLIGHTER".into(),
-                resolution: ((25.0 * TILE) as u32, (17.0 * TILE) as u32).into(),
+                resolution: ((MAP_W as f32 * TILE) as u32, (MAP_H as f32 * TILE) as u32).into(),
                 ..default()
             }),
             ..default()
         }))
-        .insert_resource(build_map())
-        .insert_resource(Run::fresh())
+        .insert_resource(map)
+        .insert_resource(run)
         .insert_resource(ShadowClock(Timer::from_seconds(
             SHADOW_INTERVAL,
             TimerMode::Repeating,
@@ -352,7 +442,14 @@ fn main() {
         .add_systems(Startup, (setup, initial_light).chain())
         .add_systems(
             Update,
-            (handle_input, shadow_step, check_end, sync_sprites, sync_pickups, refresh_tiles)
+            (
+                handle_input,
+                shadow_step,
+                check_end,
+                sync_sprites,
+                sync_pickups,
+                refresh_tiles,
+            )
                 .chain()
                 .run_if(is_playing),
         )
@@ -369,39 +466,39 @@ fn is_over(run: Res<Run>) -> bool {
     run.phase != Phase::Playing
 }
 
-// --------------------------------------------------------------------- setup
-
 fn setup(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<ColorMaterial>>,
+    map: Res<Map>,
+    run: Res<Run>,
 ) {
     commands.spawn(Camera2d);
 
-    let map = build_map();
+    let tile_mesh = meshes.add(Rectangle::new(TILE, TILE));
+
     let art = Art {
-        tile_mesh: meshes.add(Rectangle::new(TILE, TILE)),
-        player_mesh: meshes.add(Rectangle::new(TILE * 0.6, TILE * 0.6)),
-        shadow_mesh: meshes.add(Rectangle::new(TILE * 0.55, TILE * 0.55)),
-        wall: materials.add(Color::srgb(0.10, 0.11, 0.16)),
-        dark: materials.add(Color::srgb(0.03, 0.03, 0.05)),
-        lit: materials.add(Color::srgb(0.45, 0.33, 0.16)),
-        stairs: materials.add(Color::srgb(0.30, 0.55, 0.50)),
+        unseen: materials.add(Color::srgb(0.015, 0.015, 0.02)),
+        wall: materials.add(Color::srgb(0.13, 0.14, 0.19)),
+        dark: materials.add(Color::srgb(0.05, 0.05, 0.07)),
+        lit: materials.add(Color::srgb(0.46, 0.33, 0.15)),
+        stairs: materials.add(Color::srgb(0.25, 0.45, 0.42)),
         stairs_open: materials.add(Color::srgb(0.95, 0.82, 0.35)),
         player: materials.add(Color::srgb(1.00, 0.92, 0.70)),
         shadow: materials.add(Color::srgb(0.62, 0.10, 0.18)),
+        lamp: materials.add(Color::srgb(1.00, 0.72, 0.30)),
+        relic: materials.add(Color::srgb(1.00, 0.80, 0.15)),
+        jar: materials.add(Color::srgb(0.35, 0.65, 0.95)),
     };
 
-    // One entity per tile, recoloured rather than respawned.
     let mut entities = Vec::with_capacity(map.tiles.len());
     for y in 0..map.h {
         for x in 0..map.w {
-            let p = IVec2::new(x, y);
-            let at = world_of(p, map.w, map.h);
+            let at = world_of(IVec2::new(x, y), map.w, map.h);
             let entity = commands
                 .spawn((
-                    Mesh2d(art.tile_mesh.clone()),
-                    MeshMaterial2d(art.dark.clone()),
+                    Mesh2d(tile_mesh.clone()),
+                    MeshMaterial2d(art.unseen.clone()),
                     Transform::from_xyz(at.x, at.y, -1.0),
                 ))
                 .id();
@@ -409,51 +506,52 @@ fn setup(
         }
     }
 
-    let start = world_of(find_symbol('S'), map.w, map.h);
+    let player_at = world_of(run.player, map.w, map.h);
     commands.spawn((
-        Mesh2d(art.player_mesh.clone()),
+        Mesh2d(meshes.add(Rectangle::new(TILE * 0.6, TILE * 0.6))),
         MeshMaterial2d(art.player.clone()),
-        Transform::from_xyz(start.x, start.y, 2.0),
+        Transform::from_xyz(player_at.x, player_at.y, 2.0),
         PlayerSprite,
     ));
 
-    let spawn = world_of(find_symbol('x'), map.w, map.h);
+    let shadow_at = world_of(run.shadow, map.w, map.h);
     commands.spawn((
-        Mesh2d(art.shadow_mesh.clone()),
+        Mesh2d(meshes.add(Rectangle::new(TILE * 0.55, TILE * 0.55))),
         MeshMaterial2d(art.shadow.clone()),
-        Transform::from_xyz(spawn.x, spawn.y, 1.0),
+        Transform::from_xyz(shadow_at.x, shadow_at.y, 1.0),
         ShadowSprite,
     ));
 
-    let relic_at = world_of(find_symbol('r'), map.w, map.h);
+    let relic_at = world_of(run.relic_at, map.w, map.h);
     commands.spawn((
         Mesh2d(meshes.add(Rectangle::new(TILE * 0.5, TILE * 0.5))),
-        MeshMaterial2d(materials.add(Color::srgb(1.00, 0.80, 0.15))),
+        MeshMaterial2d(art.relic.clone()),
         Transform::from_xyz(relic_at.x, relic_at.y, 1.5),
         Visibility::Visible,
         RelicSprite,
     ));
 
-    let oil_at = world_of(find_symbol('o'), map.w, map.h);
-    commands.spawn((
-        Mesh2d(meshes.add(Rectangle::new(TILE * 0.4, TILE * 0.4))),
-        MeshMaterial2d(materials.add(Color::srgb(0.35, 0.65, 0.95))),
-        Transform::from_xyz(oil_at.x, oil_at.y, 1.5),
-        Visibility::Visible,
-        OilSprite,
-    ));
+    for index in 0..MAX_JARS {
+        commands.spawn((
+            Mesh2d(meshes.add(Rectangle::new(TILE * 0.4, TILE * 0.4))),
+            MeshMaterial2d(art.jar.clone()),
+            Transform::from_xyz(0.0, 0.0, 1.5),
+            Visibility::Hidden,
+            JarSprite(index),
+        ));
+    }
 
     commands.spawn((
         Text::new("LAMPLIGHTER"),
         TextFont {
-            font_size: FontSize::Px(20.0),
+            font_size: FontSize::Px(18.0),
             ..default()
         },
         TextColor(Color::srgb(0.92, 0.86, 0.70)),
         Node {
             position_type: PositionType::Absolute,
-            top: px(10.0),
-            left: px(12.0),
+            top: px(8.0),
+            left: px(10.0),
             ..default()
         },
         Hud,
@@ -463,6 +561,10 @@ fn setup(
     commands.insert_resource(TileEntities(entities));
 }
 
+fn initial_light(mut map: ResMut<Map>, run: Res<Run>) {
+    recompute_light(&mut map, &run);
+}
+
 // -------------------------------------------------------------------- systems
 
 fn handle_input(
@@ -470,6 +572,24 @@ fn handle_input(
     mut run: ResMut<Run>,
     mut map: ResMut<Map>,
 ) {
+    // ---- plant a lamp
+    if keys.just_pressed(KeyCode::KeyE) {
+        let here = run.player;
+        let already = run.lamps.iter().any(|lamp| *lamp == here);
+        if already {
+            run.message = String::from("There is already a lamp here.");
+        } else if run.oil < LAMP_COST {
+            run.message = String::from("Not enough oil for a lamp.");
+        } else {
+            run.oil -= LAMP_COST;
+            run.lamps.push(here);
+            run.message = String::from("You plant a lamp. This ground is yours.");
+            recompute_light(&mut map, &run);
+        }
+        return;
+    }
+
+    // ---- step
     let mut dir = IVec2::ZERO;
     if keys.just_pressed(KeyCode::KeyW) || keys.just_pressed(KeyCode::ArrowUp) {
         dir.y -= 1;
@@ -493,33 +613,33 @@ fn handle_input(
     }
 
     run.player = target;
-    run.oil -= 1;
+    run.steps += 1;
+    run.oil -= if run.relic { RELIC_STEP_COST } else { 1 };
 
-    match symbol_at(target) {
-        Some('o') => {
-            if !run.oil_taken {
-                run.oil = (run.oil + 25).min(120);
-                run.oil_taken = true;
-                run.message = String::from("You find a jar of oil.");
-            }
-        }
-        Some('r') => {
-            run.relic = true;
-            run.message = String::from("The relic is heavy. Get to the stairs.");
-        }
-        Some('E') => {
-            if run.relic {
-                run.phase = Phase::Won;
-                run.message = String::from("You climb out with the relic.");
-            } else {
-                run.message = String::from("The stairs are sealed without the relic.");
-            }
-        }
-        _ => {}
+    // ---- pickups
+    if target == run.relic_at && !run.relic {
+        run.relic = true;
+        run.message = String::from("The relic is heavy. Every step now costs two oil.");
     }
 
-    let radius = radius_for(run.oil);
-    recompute_light(&mut map, run.player, radius);
+    for index in 0..run.jars.len() {
+        if !run.jars_taken[index] && run.jars[index] == target {
+            run.jars_taken[index] = true;
+            run.oil += OIL_PER_JAR;
+            run.message = format!("You find a jar of oil. +{OIL_PER_JAR}.");
+        }
+    }
+
+    if map.at(target) == Tile::Stairs {
+        if run.relic {
+            run.phase = Phase::Won;
+            run.message = String::from("You climb out with the relic.");
+        } else {
+            run.message = String::from("The stairs are sealed without the relic.");
+        }
+    }
+
+    recompute_light(&mut map, &run);
 }
 
 fn shadow_step(
@@ -545,9 +665,26 @@ fn shadow_step(
     if map.lit[map.idx(step)] {
         run.shadow_hp -= 1;
         if run.shadow_hp <= 0 {
-            run.shadow = find_symbol('x');
+            // it burns away and re-forms where it started, so light buys time
+            // rather than safety
+            let mut spot = run.shadow;
+            let mut furthest = -1;
+            for y in 0..map.h {
+                for x in 0..map.w {
+                    let p = IVec2::new(x, y);
+                    if map.tiles[map.idx(p)] == Tile::Wall {
+                        continue;
+                    }
+                    let distance = (p - run.player).abs().element_sum();
+                    if distance > furthest {
+                        furthest = distance;
+                        spot = p;
+                    }
+                }
+            }
+            run.shadow = spot;
             run.shadow_hp = SHADOW_HP;
-            run.message = String::from("The shadow burns away, and re-forms at its start.");
+            run.message = String::from("The shadow burns away, and re-forms far off.");
         }
     }
 
@@ -563,11 +700,6 @@ fn check_end(mut run: ResMut<Run>) {
         run.phase = Phase::Dead;
         run.message = String::from("The lamp gutters out.");
     }
-}
-
-fn initial_light(run: Res<Run>, mut map: ResMut<Map>) {
-    let radius = radius_for(run.oil);
-    recompute_light(&mut map, run.player, radius);
 }
 
 fn sync_sprites(
@@ -590,22 +722,31 @@ fn sync_sprites(
 
 fn sync_pickups(
     run: Res<Run>,
-    mut relic: Query<&mut Visibility, (With<RelicSprite>, Without<OilSprite>)>,
-    mut oil: Query<&mut Visibility, (With<OilSprite>, Without<RelicSprite>)>,
+    map: Res<Map>,
+    mut relics: Query<(&mut Transform, &mut Visibility), (With<RelicSprite>, Without<JarSprite>)>,
+    mut jars: Query<(&JarSprite, &mut Transform, &mut Visibility), Without<RelicSprite>>,
 ) {
-    if let Ok(mut visibility) = relic.single_mut() {
+    if let Ok((mut transform, mut visibility)) = relics.single_mut() {
+        let at = world_of(run.relic_at, map.w, map.h);
+        transform.translation.x = at.x;
+        transform.translation.y = at.y;
         *visibility = if run.relic {
             Visibility::Hidden
         } else {
             Visibility::Visible
         };
     }
-    if let Ok(mut visibility) = oil.single_mut() {
-        *visibility = if run.oil_taken {
-            Visibility::Hidden
+
+    for (marker, mut transform, mut visibility) in &mut jars {
+        let index = marker.0;
+        if index < run.jars.len() && !run.jars_taken[index] {
+            let at = world_of(run.jars[index], map.w, map.h);
+            transform.translation.x = at.x;
+            transform.translation.y = at.y;
+            *visibility = Visibility::Visible;
         } else {
-            Visibility::Visible
-        };
+            *visibility = Visibility::Hidden;
+        }
     }
 }
 
@@ -617,20 +758,27 @@ fn refresh_tiles(
     mut materials: Query<&mut MeshMaterial2d<ColorMaterial>>,
 ) {
     for (i, entity) in tiles.0.iter().enumerate() {
-        let wanted = match map.tiles[i] {
-            Tile::Wall => art.wall.clone(),
-            Tile::Stairs => {
-                if run.relic {
-                    art.stairs_open.clone()
-                } else {
-                    art.stairs.clone()
+        let wanted = if !map.seen[i] {
+            art.unseen.clone()
+        } else {
+            match map.tiles[i] {
+                Tile::Wall => art.wall.clone(),
+                Tile::Stairs => {
+                    if run.relic {
+                        art.stairs_open.clone()
+                    } else {
+                        art.stairs.clone()
+                    }
                 }
-            }
-            Tile::Floor => {
-                if map.lit[i] {
-                    art.lit.clone()
-                } else {
-                    art.dark.clone()
+                Tile::Floor => {
+                    let here = IVec2::new(i as i32 % map.w, i as i32 / map.w);
+                    if run.lamps.iter().any(|lamp| *lamp == here) {
+                        art.lamp.clone()
+                    } else if map.lit[i] {
+                        art.lit.clone()
+                    } else {
+                        art.dark.clone()
+                    }
                 }
             }
         };
@@ -644,30 +792,43 @@ fn refresh_tiles(
 }
 
 fn update_hud(run: Res<Run>, mut texts: Query<&mut Text, With<Hud>>) {
-    let status = match run.phase {
+    let body = match run.phase {
         Phase::Playing => format!(
-            "oil {}   light {}   relic {}\n{}\nWASD to step   R to restart",
+            "oil {}   light {}   lamps {}   relic {}   cellar {}\n{}\nWASD step   E lamp ({} oil)   R descend",
             run.oil,
             radius_for(run.oil),
+            run.lamps.len(),
             if run.relic { "TAKEN" } else { "not yet" },
-            run.message
+            run.seed % 10_000,
+            run.message,
+            LAMP_COST
         ),
-        Phase::Dead => format!("{}\n\nPRESS R TO TRY AGAIN", run.message),
-        Phase::Won => format!("{}\n\nPRESS R TO PLAY AGAIN", run.message),
+        Phase::Dead => format!("{}\n\nPRESS R TO DESCEND AGAIN", run.message),
+        Phase::Won => format!(
+            "{}\n\nOut in {} steps. PRESS R FOR A NEW CELLAR",
+            run.message, run.steps
+        ),
     };
 
     for mut text in &mut texts {
-        *text = Text::new(status.clone());
+        *text = Text::new(body.clone());
     }
 }
 
-fn restart(keys: Res<ButtonInput<KeyCode>>, mut run: ResMut<Run>, mut map: ResMut<Map>, mut clock: ResMut<ShadowClock>) {
+fn restart(
+    keys: Res<ButtonInput<KeyCode>>,
+    mut map: ResMut<Map>,
+    mut run: ResMut<Run>,
+    mut clock: ResMut<ShadowClock>,
+) {
     if !keys.just_pressed(KeyCode::KeyR) {
         return;
     }
 
-    *run = Run::fresh();
+    let seed = run.seed.wrapping_add(0x9E37_79B9_7F4A_7C15);
+    let (new_map, new_run) = build(seed);
+    *map = new_map;
+    *run = new_run;
     clock.0.reset();
-    let radius = radius_for(run.oil);
-    recompute_light(&mut map, run.player, radius);
+    recompute_light(&mut map, &run);
 }

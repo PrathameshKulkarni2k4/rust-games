@@ -33,6 +33,17 @@ heat resets, they vanish.
 
 Let the heat drop to zero on its own and they give up and despawn.
 
+## The mission
+
+You have **150 seconds** to collect all five shards. The HUD shows the clock and
+the state: `COMPLETE` when the last shard is in hand, `TIME UP` when the clock
+runs out. `R` restarts with a fresh clock, fresh shards and a clean record.
+
+Cops now navigate the street grid instead of driving at you in a straight line:
+they line up on an x-axis road, run down it, then turn onto a z-axis road, and
+only aim directly at you once they're within 14 units. That's what stops them
+piling into the same building corner every time.
+
 ## Controls
 
 | Key | Action |

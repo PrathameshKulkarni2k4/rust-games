@@ -114,6 +114,33 @@ struct Progress {
     collected: u32,
     total: u32,
     message: String,
+    time_left: f32,
+    state: RunState,
+}
+
+#[derive(PartialEq, Eq, Clone, Copy)]
+enum RunState {
+    Playing,
+    Won,
+    Lost,
+}
+
+/// Road centre lines on both axes. Cops navigate between these, so they drive
+/// around buildings instead of into them.
+const ROAD_LINES: [f32; 6] = [-77.0, -46.5, -15.5, 15.5, 46.5, 77.0];
+const MISSION_TIME: f32 = 150.0;
+
+fn snap_to_road(value: f32) -> f32 {
+    let mut best = ROAD_LINES[0];
+    let mut best_distance = (value - best).abs();
+    for line in ROAD_LINES.iter() {
+        let distance = (value - *line).abs();
+        if distance < best_distance {
+            best_distance = distance;
+            best = *line;
+        }
+    }
+    best
 }
 
 #[derive(Resource)]
@@ -188,6 +215,8 @@ fn main() {
             collected: 0,
             total: SHARD_SPOTS.len() as u32,
             message: String::from("Five shards, somewhere in the city. There is a car."),
+            time_left: MISSION_TIME,
+            state: RunState::Playing,
         })
         .add_systems(Startup, setup)
         .add_systems(Update, enter_or_leave_car)
@@ -195,6 +224,7 @@ fn main() {
         .add_systems(Update, drive.run_if(driving))
         .add_systems(Update, seat_player_in_car.run_if(driving))
         .add_systems(Update, (heat_system, spawn_cops, chase_cops, busted))
+        .add_systems(Update, tick_mission)
         .add_systems(
             Update,
             (
@@ -415,6 +445,18 @@ fn setup(
 
 // -------------------------------------------------------------------- police
 
+fn tick_mission(time: Res<Time>, mut progress: ResMut<Progress>) {
+    if progress.state != RunState::Playing {
+        return;
+    }
+    progress.time_left -= time.delta_secs();
+    if progress.time_left <= 0.0 {
+        progress.time_left = 0.0;
+        progress.state = RunState::Lost;
+        progress.message = String::from("Time up. Press R to try again.");
+    }
+}
+
 fn heat_system(time: Res<Time>, mode: Res<Mode>, cars: Query<&Car>, mut wanted: ResMut<Wanted>) {
     let dt = time.delta_secs();
     let speed = cars.single().map(|car| car.speed.abs()).unwrap_or(0.0);
@@ -483,7 +525,26 @@ fn chase_cops(
     let top_speed = COP_TOP_SPEED + wanted.level() as f32 * 3.0;
 
     for (mut transform, mut cop) in &mut cops {
-        let to = target.translation - transform.translation;
+        // Navigate the street grid: line up on the x road, then run down z.
+        // Only when close enough does it aim straight at you.
+        let here = transform.translation;
+        let aim = if here.distance(target.translation) < 14.0 {
+            target.translation
+        } else {
+            let goal_x = snap_to_road(target.translation.x);
+            let goal_z = snap_to_road(target.translation.z);
+            let here_z = snap_to_road(here.z);
+            if (here.x - goal_x).abs() > 2.5 {
+                Vec3::new(goal_x, 1.0, here_z)
+            } else {
+                Vec3::new(goal_x, 1.0, goal_z)
+            }
+        };
+
+        let to = aim - here;
+        if to.length_squared() < 0.01 {
+            continue;
+        }
         let heading = (-to.x).atan2(-to.z);
 
         let mut delta = heading - cop.heading;
@@ -759,6 +820,7 @@ fn collect_shards(
             *visibility = Visibility::Hidden;
             progress.collected += 1;
             progress.message = if progress.collected >= progress.total {
+                progress.state = RunState::Won;
                 String::from("All five found. Press R to drive it again.")
             } else {
                 format!("Shard {} of {}.", progress.collected, progress.total)
@@ -830,9 +892,16 @@ fn update_hud(
         level => "*".repeat(level as usize),
     };
 
+    let clock = format!("{:.0}s", progress.time_left.max(0.0));
+    let state = match progress.state {
+        RunState::Playing => String::new(),
+        RunState::Won => String::from("   COMPLETE"),
+        RunState::Lost => String::from("   TIME UP"),
+    };
+
     let body = format!(
-        "WANDERER   {}/{} shards   wanted: {}\n{}\n{}\nWASD   SPACE jump   F car   R reset",
-        progress.collected, progress.total, stars, line, progress.message
+        "WANDERER   {}/{} shards   wanted: {}   {}{}\n{}\n{}\nWASD   SPACE jump   F car   R reset",
+        progress.collected, progress.total, stars, clock, state, line, progress.message
     );
 
     for mut text in &mut texts {
@@ -857,6 +926,8 @@ fn reset(
 
     progress.collected = 0;
     progress.message = String::from("Five shards, somewhere in the city. There is a car.");
+    progress.time_left = MISSION_TIME;
+    progress.state = RunState::Playing;
     *mode = Mode::OnFoot;
     wanted.heat = 0.0;
 
