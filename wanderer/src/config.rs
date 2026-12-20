@@ -1,6 +1,8 @@
 //! Every tunable number in the game, in one place.
 //! Change a value here and the whole game changes — nothing else to hunt down.
 
+use bevy::prelude::*;
+
 // ---- walking
 pub const WALK_SPEED: f32 = 7.0;
 pub const JUMP_SPEED: f32 = 8.5;
