@@ -43,6 +43,8 @@ pub struct Art {
     pub concrete: Handle<StandardMaterial>,
     pub brick: Handle<StandardMaterial>,
     pub glass: Handle<StandardMaterial>,
+    pub stone: Handle<StandardMaterial>,
+    pub paint: Handle<StandardMaterial>,
     pub skid_mesh: Handle<Mesh>,
     pub skid_material: Handle<StandardMaterial>,
 }
@@ -96,6 +98,35 @@ pub fn shard_positions(seed: u64) -> Vec<Vec3> {
     chosen
 }
 
+/// Dashed centre lines down every road. Cheap, and they do more for "this is a
+/// city" than any other single thing in the scene.
+fn spawn_road_paint(commands: &mut Commands, art: &Art) {
+    let step = 9.0;
+    let dashes = 12;
+
+    for line in ROAD_LINES.iter() {
+        for index in 0..dashes {
+            let offset = (index as f32 - (dashes as f32 - 1.0) / 2.0) * step;
+
+            // running north-south
+            commands.spawn((
+                Mesh3d(art.cube.clone()),
+                MeshMaterial3d(art.paint.clone()),
+                Transform::from_xyz(*line, 0.03, offset).with_scale(Vec3::new(0.32, 0.02, 3.6)),
+                CityEntity,
+            ));
+
+            // running east-west
+            commands.spawn((
+                Mesh3d(art.cube.clone()),
+                MeshMaterial3d(art.paint.clone()),
+                Transform::from_xyz(offset, 0.03, *line).with_scale(Vec3::new(3.6, 0.02, 0.32)),
+                CityEntity,
+            ));
+        }
+    }
+}
+
 pub fn spawn_shards(commands: &mut Commands, art: &Art, positions: &[Vec3]) {
     for (slot, position) in positions.iter().enumerate() {
         commands.spawn((
@@ -145,10 +176,11 @@ pub fn spawn_city(commands: &mut Commands, art: &Art, seed: u64) {
                 let x = centre_x + rng.range(-offset, offset);
                 let z = centre_z + rng.range(-offset, offset);
 
-                let material = match (rng.next() * 3.0) as i32 {
+                let material = match (rng.next() * 4.0) as i32 {
                     0 => art.concrete.clone(),
                     1 => art.brick.clone(),
-                    _ => art.glass.clone(),
+                    2 => art.glass.clone(),
+                    _ => art.stone.clone(),
                 };
 
                 commands.spawn((
@@ -212,6 +244,16 @@ pub fn setup(
             perceptual_roughness: 0.2,
             ..default()
         }),
+        stone: materials.add(StandardMaterial {
+            base_color: Color::srgb(0.38, 0.40, 0.44),
+            perceptual_roughness: 0.85,
+            ..default()
+        }),
+        paint: materials.add(StandardMaterial {
+            base_color: Color::srgb(0.92, 0.90, 0.82),
+            perceptual_roughness: 0.7,
+            ..default()
+        }),
         skid_mesh: cube.clone(),
         skid_material: materials.add(StandardMaterial {
             base_color: Color::srgb(0.07, 0.07, 0.08),
@@ -221,6 +263,7 @@ pub fn setup(
     };
 
     spawn_city(&mut commands, &art, session.seed);
+    spawn_road_paint(&mut commands, &art);
     spawn_shards(&mut commands, &art, &session.shards);
 
     // ---- the car
@@ -232,7 +275,7 @@ pub fn setup(
             perceptual_roughness: 0.3,
             ..default()
         })),
-        Transform::from_translation(CAR_START).with_scale(Vec3::new(2.2, 1.0, 2.9)),
+        Transform::from_translation(CAR_START).with_scale(Vec3::new(2.2, 0.7, 2.9)),
         Visibility::Visible,
         Car {
             speed: 0.0,
@@ -240,20 +283,62 @@ pub fn setup(
         },
     ));
 
-    // ---- player
+    // cabin
     commands.spawn((
-        Mesh3d(cube.clone()),
+        Mesh3d(meshes.add(Cuboid::new(1.7, 0.55, 1.3))),
         MeshMaterial3d(materials.add(StandardMaterial {
-            base_color: Color::srgb(0.85, 0.20, 0.22),
+            base_color: Color::srgb(0.10, 0.16, 0.28),
+            metallic: 0.7,
+            perceptual_roughness: 0.15,
             ..default()
         })),
-        Transform::from_translation(PLAYER_START).with_scale(Vec3::new(
-            PLAYER_HALF * 2.0,
-            PLAYER_HEIGHT,
-            PLAYER_HALF * 2.0,
-        )),
+        Transform::from_translation(CAR_START),
+        Visibility::Visible,
+        crate::rig::CarCabin,
+    ));
+
+    // wheels
+    let tyre = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.06, 0.06, 0.07),
+        perceptual_roughness: 0.95,
+        ..default()
+    });
+    let wheel_mesh = meshes.add(Cylinder::new(0.34, 0.26));
+    for index in 0..4 {
+        commands.spawn((
+            Mesh3d(wheel_mesh.clone()),
+            MeshMaterial3d(tyre.clone()),
+            Transform::from_translation(CAR_START)
+                .with_rotation(Quat::from_rotation_z(std::f32::consts::FRAC_PI_2)),
+            Visibility::Visible,
+            crate::rig::Wheel(index),
+        ));
+    }
+
+    // ---- player: a capsule, so it reads as a body rather than a block
+    commands.spawn((
+        Mesh3d(meshes.add(Capsule3d::new(PLAYER_HALF, PLAYER_HEIGHT - PLAYER_HALF * 2.0))),
+        MeshMaterial3d(materials.add(StandardMaterial {
+            base_color: Color::srgb(0.85, 0.20, 0.22),
+            perceptual_roughness: 0.55,
+            ..default()
+        })),
+        Transform::from_translation(PLAYER_START),
         Visibility::Visible,
         Player::default(),
+    ));
+
+    // a head, so the silhouette reads as a figure rather than a pill
+    commands.spawn((
+        Mesh3d(meshes.add(Sphere::new(0.22))),
+        MeshMaterial3d(materials.add(StandardMaterial {
+            base_color: Color::srgb(0.95, 0.78, 0.62),
+            perceptual_roughness: 0.6,
+            ..default()
+        })),
+        Transform::from_translation(PLAYER_START),
+        Visibility::Visible,
+        crate::rig::PlayerHead,
     ));
 
     // ---- the sun. sky.rs moves and dims it through the day.

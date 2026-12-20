@@ -36,6 +36,7 @@ mod minimap;
 mod physics;
 mod player;
 mod police;
+mod rig;
 mod save;
 mod session;
 mod shared;
@@ -54,6 +55,7 @@ use minimap::MinimapPlugin;
 use physics::PhysicsPlugin;
 use player::PlayerPlugin;
 use police::PolicePlugin;
+use rig::RigPlugin;
 use session::SessionPlugin;
 use shared::{GameSet, Mode};
 use sky::SkyPlugin;
@@ -100,6 +102,7 @@ fn main() {
             FeedbackPlugin,
             SkyPlugin,
             EffectsPlugin,
+            RigPlugin,
         ))
         .run();
 }

@@ -17,6 +17,10 @@ pub struct PlayerSprite;
 #[derive(Component)]
 pub struct ShadowSprite(pub usize);
 
+/// The soft ring of light around the player.
+#[derive(Component)]
+pub struct PlayerGlow;
+
 #[derive(Component)]
 pub struct RelicSprite;
 
@@ -32,6 +36,9 @@ pub struct Art {
     pub wall: Handle<ColorMaterial>,
     pub dark: Handle<ColorMaterial>,
     pub lit: Handle<ColorMaterial>,
+    pub dark_alt: Handle<ColorMaterial>,
+    pub lit_alt: Handle<ColorMaterial>,
+    pub glow: Handle<ColorMaterial>,
     pub stairs: Handle<ColorMaterial>,
     pub stairs_open: Handle<ColorMaterial>,
     pub player: Handle<ColorMaterial>,
@@ -59,6 +66,9 @@ pub fn setup(
         wall: materials.add(Color::srgb(0.13, 0.14, 0.19)),
         dark: materials.add(Color::srgb(0.05, 0.05, 0.07)),
         lit: materials.add(Color::srgb(0.46, 0.33, 0.15)),
+        dark_alt: materials.add(Color::srgb(0.065, 0.065, 0.09)),
+        lit_alt: materials.add(Color::srgb(0.52, 0.37, 0.17)),
+        glow: materials.add(Color::srgba(1.0, 0.85, 0.45, 0.16)),
         stairs: materials.add(Color::srgb(0.25, 0.45, 0.42)),
         stairs_open: materials.add(Color::srgb(0.95, 0.82, 0.35)),
         player: materials.add(Color::srgb(1.00, 0.92, 0.70)),
@@ -87,13 +97,19 @@ pub fn setup(
 
     let player_at = world_of(run.player, map.w, map.h);
     commands.spawn((
-        Mesh2d(meshes.add(Rectangle::new(TILE * 0.6, TILE * 0.6))),
+        Mesh2d(meshes.add(Circle::new(TILE * 1.15))),
+        MeshMaterial2d(art.glow.clone()),
+        Transform::from_xyz(player_at.x, player_at.y, 1.8),
+        PlayerGlow,
+    ));
+    commands.spawn((
+        Mesh2d(meshes.add(Circle::new(TILE * 0.32))),
         MeshMaterial2d(art.player.clone()),
         Transform::from_xyz(player_at.x, player_at.y, 2.0),
         PlayerSprite,
     ));
 
-    let shadow_mesh = meshes.add(Rectangle::new(TILE * 0.55, TILE * 0.55));
+    let shadow_mesh = meshes.add(Circle::new(TILE * 0.28));
     for index in 0..MAX_SHADOWS {
         commands.spawn((
             Mesh2d(shadow_mesh.clone()),
@@ -106,14 +122,14 @@ pub fn setup(
 
     let relic_at = world_of(run.relic_at, map.w, map.h);
     commands.spawn((
-        Mesh2d(meshes.add(Rectangle::new(TILE * 0.5, TILE * 0.5))),
+        Mesh2d(meshes.add(Circle::new(TILE * 0.26))),
         MeshMaterial2d(art.relic.clone()),
         Transform::from_xyz(relic_at.x, relic_at.y, 1.5),
         Visibility::Visible,
         RelicSprite,
     ));
 
-    let jar_mesh = meshes.add(Rectangle::new(TILE * 0.4, TILE * 0.4));
+    let jar_mesh = meshes.add(Circle::new(TILE * 0.2));
     for index in 0..MAX_JARS {
         commands.spawn((
             Mesh2d(jar_mesh.clone()),
@@ -152,9 +168,15 @@ pub fn sync_player(
     run: Res<Run>,
     map: Res<Map>,
     mut players: Query<&mut Transform, With<PlayerSprite>>,
+    mut glows: Query<&mut Transform, (With<PlayerGlow>, Without<PlayerSprite>)>,
 ) {
+    let at = world_of(run.player, map.w, map.h);
+
     if let Ok(mut transform) = players.single_mut() {
-        let at = world_of(run.player, map.w, map.h);
+        transform.translation.x = at.x;
+        transform.translation.y = at.y;
+    }
+    if let Ok(mut transform) = glows.single_mut() {
         transform.translation.x = at.x;
         transform.translation.y = at.y;
     }
@@ -249,12 +271,19 @@ pub fn refresh_tiles(
                 }
                 Tile::Floor => {
                     let here = IVec2::new(i as i32 % map.w, i as i32 / map.w);
+                    let check = (here.x + here.y) % 2 == 0;
                     if run.lamps.iter().any(|lamp| lamp.pos == here) {
                         art.lamp.clone()
                     } else if map.lit[i] {
-                        art.lit.clone()
-                    } else {
+                        if check {
+                            art.lit.clone()
+                        } else {
+                            art.lit_alt.clone()
+                        }
+                    } else if check {
                         art.dark.clone()
+                    } else {
+                        art.dark_alt.clone()
                     }
                 }
             }
