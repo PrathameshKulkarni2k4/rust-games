@@ -1,0 +1,54 @@
+//! The third-person rig. This is what makes the game feel third-person:
+//! it trails, it eases instead of snapping, and it looks above your centre so
+//! your body sits low in frame.
+
+use bevy::prelude::*;
+
+use crate::car::Car;
+use crate::config::*;
+use crate::player::Player;
+use crate::Mode;
+
+#[derive(Component)]
+pub struct ThirdPersonCamera;
+
+pub fn follow_camera(
+    mode: Res<Mode>,
+    time: Res<Time>,
+    players: Query<&Transform, (With<Player>, Without<ThirdPersonCamera>, Without<Car>)>,
+    cars: Query<(&Transform, &Car), (Without<ThirdPersonCamera>, Without<Player>)>,
+    mut cameras: Query<&mut Transform, (With<ThirdPersonCamera>, Without<Player>, Without<Car>)>,
+) {
+    let Ok(mut camera) = cameras.single_mut() else {
+        return;
+    };
+
+    let (focus, wanted, lag) = match *mode {
+        Mode::OnFoot => {
+            let Ok(player) = players.single() else {
+                return;
+            };
+            (
+                player.translation,
+                player.translation + CAM_OFFSET_WALK,
+                CAM_LAG_WALK,
+            )
+        }
+        Mode::Driving => {
+            let Ok((car_transform, car)) = cars.single() else {
+                return;
+            };
+            let rotation = Quat::from_rotation_y(car.heading);
+            let behind = rotation * Vec3::Z;
+            (
+                car_transform.translation,
+                car_transform.translation + behind * CAM_BACK_DRIVE + Vec3::Y * CAM_UP_DRIVE,
+                CAM_LAG_DRIVE,
+            )
+        }
+    };
+
+    let blend = (lag * time.delta_secs()).min(1.0);
+    camera.translation = camera.translation.lerp(wanted, blend);
+    camera.look_at(focus + Vec3::Y * 1.2, Vec3::Y);
+}

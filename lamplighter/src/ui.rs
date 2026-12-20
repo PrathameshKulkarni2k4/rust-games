@@ -1,0 +1,33 @@
+//! The HUD: oil, light, lamps, relic, seed, and the message of the moment.
+
+use bevy::prelude::*;
+
+use crate::config::LAMP_COST;
+use crate::game::{light_radius, Phase, Run};
+
+#[derive(Component)]
+pub struct Hud;
+
+pub fn update_hud(run: Res<Run>, mut texts: Query<&mut Text, With<Hud>>) {
+    let body = match run.phase {
+        Phase::Playing => format!(
+            "oil {}   light {}   lamps {}   relic {}   cellar {}\n{}\nWASD step   E lamp ({} oil)   R descend",
+            run.oil,
+            light_radius(&run),
+            run.lamps.len(),
+            if run.relic { "TAKEN" } else { "not yet" },
+            run.seed % 10_000,
+            run.message,
+            LAMP_COST
+        ),
+        Phase::Dead => format!("{}\n\nPRESS R TO DESCEND AGAIN", run.message),
+        Phase::Won => format!(
+            "{}\n\nOut in {} steps. PRESS R FOR A NEW CELLAR",
+            run.message, run.steps
+        ),
+    };
+
+    for mut text in &mut texts {
+        *text = Text::new(body.clone());
+    }
+}

@@ -1,0 +1,75 @@
+//! Every tunable number in the game, in one place.
+//! Change a value here and the whole game changes — nothing else to hunt down.
+
+// ---- walking
+pub const WALK_SPEED: f32 = 7.0;
+pub const JUMP_SPEED: f32 = 8.5;
+pub const GRAVITY: f32 = -24.0;
+pub const PLAYER_HALF: f32 = 0.45;
+pub const PLAYER_HEIGHT: f32 = 1.8;
+
+// ---- camera
+pub const CAM_OFFSET_WALK: Vec3 = Vec3::new(0.0, 4.2, 8.5);
+pub const CAM_LAG_WALK: f32 = 6.0;
+pub const CAM_BACK_DRIVE: f32 = 12.5;
+pub const CAM_UP_DRIVE: f32 = 6.0;
+pub const CAM_LAG_DRIVE: f32 = 3.5;
+
+// ---- pickups and entering the car
+pub const PICKUP_RADIUS: f32 = 1.8;
+pub const ENTER_RADIUS: f32 = 3.5;
+
+// ---- driving
+pub const CAR_ACCEL: f32 = 16.0;
+pub const CAR_BRAKE: f32 = 26.0;
+pub const CAR_DRAG: f32 = 3.2;
+pub const CAR_MAX_FORWARD: f32 = 26.0;
+pub const CAR_MAX_REVERSE: f32 = 9.0;
+pub const CAR_TURN: f32 = 1.5;
+
+// ---- the wanted level
+pub const HEAT_GAIN: f32 = 14.0;
+pub const HEAT_COOL: f32 = 4.0;
+pub const HEAT_MAX: f32 = 160.0;
+pub const SPEEDING: f32 = 16.0;
+pub const COP_TOP_SPEED: f32 = 18.0;
+pub const COP_ACCEL: f32 = 14.0;
+pub const COP_TURN: f32 = 2.4;
+pub const COP_CATCH: f32 = 3.2;
+
+// ---- the city
+pub const BLOCKS_PER_SIDE: i32 = 5;
+pub const BLOCK: f32 = 22.0;
+pub const ROAD: f32 = 9.0;
+pub const PITCH: f32 = BLOCK + ROAD;
+pub const WORLD_HALF: f32 = 86.0;
+pub const GROUND_SIZE: f32 = 190.0;
+pub const SEED: u64 = 0x9E37_79B9_7F4A_7C15;
+
+// ---- road centre lines, used by cop navigation
+pub const ROAD_LINES: [f32; 6] = [-77.0, -46.5, -15.5, 15.5, 46.5, 77.0];
+
+// ---- the mission
+pub const MISSION_TIME: f32 = 150.0;
+
+// ---- starting positions
+pub const PLAYER_START: Vec3 = Vec3::new(15.5, PLAYER_HEIGHT * 0.5, 0.0);
+pub const CAR_START: Vec3 = Vec3::new(15.5, 1.0, 7.0);
+
+pub const SHARD_SPOTS: [Vec3; 5] = [
+    Vec3::new(15.5, 1.0, -20.0),
+    Vec3::new(-15.5, 1.0, 15.0),
+    Vec3::new(46.5, 1.0, -31.0),
+    Vec3::new(-46.5, 1.0, 31.0),
+    Vec3::new(0.0, 1.0, -46.5),
+];
+
+/// Road points a patrol car can appear at. The spawner picks the one furthest
+/// from the player, so nobody materialises in your face.
+pub const COP_SPAWNS: [Vec3; 5] = [
+    Vec3::new(15.5, 1.0, -46.5),
+    Vec3::new(46.5, 1.0, 15.5),
+    Vec3::new(-15.5, 1.0, 46.5),
+    Vec3::new(-46.5, 1.0, -15.5),
+    Vec3::new(46.5, 1.0, -46.5),
+];
