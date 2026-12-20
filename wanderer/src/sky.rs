@@ -89,6 +89,6 @@ impl Plugin for SkyPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<SkyClock>()
             .add_systems(Update, advance_sky.in_set(GameSet::Rules))
-            .add_systems(Update, (apply_sky, place_headlights).in_set(GameSet::Render));
+            .add_systems(Update, (apply_sky, place_headlights).in_set(GameSet::Camera));
     }
 }
