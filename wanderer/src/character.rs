@@ -38,8 +38,10 @@ pub enum Slot {
     ArmLower(usize),
     Palm(usize),
     Thumb(usize),
+    Elbow(usize),
     LegUpper(usize),
     LegLower(usize),
+    Knee(usize),
     Foot(usize),
 }
 
@@ -343,7 +345,11 @@ pub fn animate_character(
                     .with_rotation(lean_rotation * Quat::from_rotation_x(-params.lean * 0.55))
             }
 
-            Slot::ArmUpper(side) | Slot::ArmLower(side) | Slot::Palm(side) | Slot::Thumb(side) => {
+            Slot::ArmUpper(side)
+            | Slot::ArmLower(side)
+            | Slot::Palm(side)
+            | Slot::Thumb(side)
+            | Slot::Elbow(side) => {
                 let sign = if side == 0 { 1.0 } else { -1.0 };
                 // Contralateral: the arm swings with the leg on the OTHER side.
                 // Driving it from that leg's actual foot position also keeps the
@@ -374,6 +380,13 @@ pub fn animate_character(
                         Transform::from_translation(centre)
                             .with_rotation(Quat::from_rotation_x(fore_angle))
                     }
+                    Slot::Elbow(_) => {
+                        // A ball at the joint. Two capsules meeting at 65 degrees
+                        // leave a wedge of nothing on the outside of the bend, which
+                        // reads as a gap; a sphere fills it.
+                        Transform::from_translation(elbow)
+                            .with_rotation(Quat::from_rotation_x(fore_angle))
+                    }
                     _ => {
                         // the hand belongs at the END of the forearm. Placing it from
                         // the shoulder is why it floated away from the arm.
@@ -393,7 +406,7 @@ pub fn animate_character(
                 }
             }
 
-            Slot::LegUpper(side) | Slot::LegLower(side) | Slot::Foot(side) => {
+            Slot::LegUpper(side) | Slot::LegLower(side) | Slot::Knee(side) | Slot::Foot(side) => {
                 let sign = if side == 0 { 1.0 } else { -1.0 };
                 let (foot_z, foot_lift, pitch, _) = legs[side.min(1)];
                 // Pivoting on the ball lifts the ankle as the heel comes up, which
@@ -417,6 +430,8 @@ pub fn animate_character(
                         Transform::from_translation(knee + offset)
                             .with_rotation(Quat::from_rotation_x(shin_angle))
                     }
+                    Slot::Knee(_) => Transform::from_translation(knee)
+                        .with_rotation(Quat::from_rotation_x(shin_angle)),
                     _ => {
                         // the sole rests on the ground, toes slightly out
                         let ankle = knee + swing(Vec3::new(0.0, -SHIN, 0.0), shin_angle);

@@ -288,6 +288,8 @@ fn spawn_character(
     let eye_mesh = meshes.add(Sphere::new(0.021));
     let palm_mesh = meshes.add(Cuboid::new(0.068, 0.10, 0.034));
     let thumb_mesh = meshes.add(Cuboid::new(0.026, 0.052, 0.026));
+    let elbow_mesh = meshes.add(Sphere::new(0.056));
+    let knee_mesh = meshes.add(Sphere::new(0.068));
     let thigh_mesh = meshes.add(Capsule3d::new(0.072, 0.49 - 2.0 * 0.072));
     let shin_mesh = meshes.add(Capsule3d::new(0.058, 0.46 - 2.0 * 0.058));
     let foot_mesh = meshes.add(Cuboid::new(0.10, 0.06, 0.26));
@@ -317,8 +319,10 @@ fn spawn_character(
         spawn(crate::character::Slot::ArmLower(side), lower_arm_mesh.clone(), skin.clone());
         spawn(crate::character::Slot::Palm(side), palm_mesh.clone(), skin.clone());
         spawn(crate::character::Slot::Thumb(side), thumb_mesh.clone(), skin.clone());
+        spawn(crate::character::Slot::Elbow(side), elbow_mesh.clone(), sleeves.clone());
         spawn(crate::character::Slot::LegUpper(side), thigh_mesh.clone(), trousers.clone());
         spawn(crate::character::Slot::LegLower(side), shin_mesh.clone(), trousers.clone());
+        spawn(crate::character::Slot::Knee(side), knee_mesh.clone(), trousers.clone());
         spawn(crate::character::Slot::Foot(side), foot_mesh.clone(), shoes.clone());
     }
 }
