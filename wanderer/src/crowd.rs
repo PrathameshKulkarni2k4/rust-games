@@ -33,8 +33,8 @@ pub struct Pedestrian {
 
 pub fn walk_pedestrians(
     time: Res<Time<Fixed>>,
-    cars: Query<(&Transform, &Car)>,
-    mut peds: Query<(&mut Pedestrian, &mut Transform)>,
+    cars: Query<(&Transform, &Car), Without<Pedestrian>>,
+    mut peds: Query<(&mut Pedestrian, &mut Transform), Without<Car>>,
 ) {
     let dt = time.delta_secs();
     let car = cars

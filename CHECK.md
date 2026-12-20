@@ -17,6 +17,16 @@ cargo check --workspace      # types only, no codegen, ~3x faster than build
 cargo test -p lamplighter    # one crate
 ```
 
+## The query audit
+
+```
+python3 scripts/query_audit.py
+```
+
+Bevy validates queries at runtime, so two queries over one component with no
+filter separating them compiles and then panics at startup with B0001. This has
+caught three of those. It exits non-zero, so CI can run it too.
+
 ## Why CI felt slow
 
 Every push triggered two full builds — Linux and Windows — and each compiled
