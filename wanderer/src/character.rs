@@ -91,15 +91,19 @@ struct GaitParams {
     arm_swing: f32,
     /// Elbow bend, radians.
     arm_bend: f32,
+    /// How far ahead of the pelvis the foot lands, as a fraction of how far it
+    /// extends behind. 1.0 is symmetric (walking); below 1 the foot lands closer
+    /// to under the body, which is what running looks like.
+    lead: f32,
 }
 
 /// Keyframes taken from the published defaults: walk 1.4 m/s at 1.9 steps/s with
 /// duty 0.61, jog 3.0 at 2.9 with duty 0.35, full run at 5.0.
 const KEYS: [(f32, GaitParams); 4] = [
-    (0.0, GaitParams { cadence: 1.40, duty: 0.61, step_height: 0.030, lean: 0.00, arm_swing: 0.14, arm_bend: 0.12 }),
-    (1.4, GaitParams { cadence: 1.90, duty: 0.61, step_height: 0.045, lean: 0.05, arm_swing: 0.31, arm_bend: 0.16 }),
-    (3.0, GaitParams { cadence: 2.90, duty: 0.35, step_height: 0.150, lean: 0.17, arm_swing: 0.44, arm_bend: 0.87 }),
-    (5.0, GaitParams { cadence: 3.10, duty: 0.30, step_height: 0.200, lean: 0.28, arm_swing: 0.79, arm_bend: 1.31 }),
+    (0.0, GaitParams { cadence: 1.40, duty: 0.61, step_height: 0.030, lean: 0.00, arm_swing: 0.14, arm_bend: 0.12, lead: 1.00 }),
+    (1.4, GaitParams { cadence: 1.90, duty: 0.61, step_height: 0.045, lean: 0.05, arm_swing: 0.31, arm_bend: 0.16, lead: 1.00 }),
+    (3.0, GaitParams { cadence: 2.90, duty: 0.35, step_height: 0.150, lean: 0.17, arm_swing: 0.44, arm_bend: 0.87, lead: 0.75 }),
+    (5.0, GaitParams { cadence: 3.10, duty: 0.30, step_height: 0.200, lean: 0.28, arm_swing: 0.79, arm_bend: 1.31, lead: 0.62 }),
 ];
 
 fn gait_params(speed: f32) -> GaitParams {
@@ -118,6 +122,7 @@ fn gait_params(speed: f32) -> GaitParams {
                 lean: low.lean + (high.lean - low.lean) * t,
                 arm_swing: low.arm_swing + (high.arm_swing - low.arm_swing) * t,
                 arm_bend: low.arm_bend + (high.arm_bend - low.arm_bend) * t,
+                lead: low.lead + (high.lead - low.lead) * t,
             };
         }
     }
@@ -140,16 +145,17 @@ fn hip_for(z: f32) -> f32 {
 
 /// Where the foot is, relative to the hip, for a point in the cycle.
 /// Returns (forward offset, height above the ground).
-fn foot_path(p: f32, half_stride: f32, duty: f32, step_height: f32) -> (f32, f32) {
+/// `front` is how far ahead of the pelvis the foot lands, `back` how far it
+/// extends behind at toe-off. Walking is symmetric; running lands short and
+/// pushes long, which is what stops the body looking dragged along behind.
+fn foot_path(p: f32, front: f32, back: f32, duty: f32, step_height: f32) -> (f32, f32) {
     if p < duty {
-        // stance: travels backwards under the body at exactly body speed
         let t = p / duty;
-        (-half_stride + 2.0 * half_stride * t, 0.0)
+        (-front + (front + back) * t, 0.0)
     } else {
-        // swing: arc forward, lifting clear of the ground
         let t = (p - duty) / (1.0 - duty);
         let lift = step_height * (std::f32::consts::PI * t).sin();
-        (half_stride - 2.0 * half_stride * t, lift)
+        (back - (front + back) * t, lift)
     }
 }
 
@@ -195,14 +201,17 @@ pub fn animate_character(
 
     // Stride is derived, not chosen: over one stance the foot sweeps exactly as
     // far as the body travels, which is what makes the foot stay put on the ground.
-    let half_stride = gait.speed * params.duty * cycle / 2.0;
+    let sweep = gait.speed * params.duty * cycle;
+    let reach_limit = (LEG * LEG - PELVIS_MIN * PELVIS_MIN).max(0.0).sqrt() - 0.005;
+    let back = (sweep / (1.0 + params.lead)).min(reach_limit);
+    let front = (sweep - back).max(0.0);
     let moving = (gait.speed / WALK_SPEED).clamp(0.0, 1.0);
 
     // --- solve both legs before placing anything, because the pelvis depends on them
     let mut legs = [(0.0f32, 0.0f32); 2];
     for (side, leg) in legs.iter_mut().enumerate() {
         let p = (gait.phase + if side == 0 { 0.0 } else { 0.5 }) % 1.0;
-        let (z, lift) = foot_path(p, half_stride, params.duty, params.step_height);
+        let (z, lift) = foot_path(p, front, back, params.duty, params.step_height);
         let _ = p;
         *leg = (z, lift);
     }
@@ -270,11 +279,12 @@ pub fn animate_character(
 
             Slot::ArmUpper(side) | Slot::ArmLower(side) | Slot::Hand(side) => {
                 let sign = if side == 0 { 1.0 } else { -1.0 };
-                let leg_phase = (gait.phase + if side == 0 { 0.0 } else { 0.5 }) % 1.0;
-                // arms hang almost straight when idle, swing when walking
-                // arms swing opposite the leg on the same side
-                let arm = (std::f32::consts::TAU * leg_phase).sin() * params.arm_swing;
-                let angle = arm * sign;
+                // Contralateral: the arm swings with the leg on the OTHER side.
+                // Driving it from that leg's actual foot position also keeps the
+                // arm and leg in phase at every speed, instead of drifting apart.
+                let opposite = legs[1 - side.min(1)].0;
+                let scale = if back > 0.01 { opposite / back } else { 0.0 };
+                let angle = -scale * params.arm_swing;
 
                 let shoulder = shoulder_centre
                     + lean_rotation * Vec3::new(sign * 0.25, 0.0, 0.0)
