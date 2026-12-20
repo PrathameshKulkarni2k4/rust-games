@@ -318,6 +318,7 @@ struct Art {
     dark: Handle<ColorMaterial>,
     lit: Handle<ColorMaterial>,
     stairs: Handle<ColorMaterial>,
+    stairs_open: Handle<ColorMaterial>,
     player: Handle<ColorMaterial>,
     shadow: Handle<ColorMaterial>,
 }
@@ -378,6 +379,7 @@ fn setup(
         dark: materials.add(Color::srgb(0.03, 0.03, 0.05)),
         lit: materials.add(Color::srgb(0.45, 0.33, 0.16)),
         stairs: materials.add(Color::srgb(0.30, 0.55, 0.50)),
+        stairs_open: materials.add(Color::srgb(0.95, 0.82, 0.35)),
         player: materials.add(Color::srgb(1.00, 0.92, 0.70)),
         shadow: materials.add(Color::srgb(0.62, 0.10, 0.18)),
     };
@@ -559,6 +561,7 @@ fn sync_sprites(
 
 fn refresh_tiles(
     map: Res<Map>,
+    run: Res<Run>,
     art: Res<Art>,
     tiles: Res<TileEntities>,
     mut materials: Query<&mut MeshMaterial2d<ColorMaterial>>,
@@ -566,7 +569,13 @@ fn refresh_tiles(
     for (i, entity) in tiles.0.iter().enumerate() {
         let wanted = match map.tiles[i] {
             Tile::Wall => art.wall.clone(),
-            Tile::Stairs => art.stairs.clone(),
+            Tile::Stairs => {
+                if run.relic {
+                    art.stairs_open.clone()
+                } else {
+                    art.stairs.clone()
+                }
+            }
             Tile::Floor => {
                 if map.lit[i] {
                     art.lit.clone()
@@ -587,9 +596,10 @@ fn refresh_tiles(
 fn update_hud(run: Res<Run>, mut texts: Query<&mut Text, With<Hud>>) {
     let status = match run.phase {
         Phase::Playing => format!(
-            "oil {}   light {}\n{}\nWASD to step",
+            "oil {}   light {}   relic {}\n{}\nWASD to step   R to restart",
             run.oil,
             radius_for(run.oil),
+            if run.relic { "TAKEN" } else { "not yet" },
             run.message
         ),
         Phase::Dead => format!("{}\n\nPRESS R TO TRY AGAIN", run.message),
