@@ -45,6 +45,10 @@ pub struct Art {
     pub glass: Handle<StandardMaterial>,
     pub stone: Handle<StandardMaterial>,
     pub paint: Handle<StandardMaterial>,
+    pub lamp_metal: Handle<StandardMaterial>,
+    pub lamp_glass: Handle<StandardMaterial>,
+    pub bark: Handle<StandardMaterial>,
+    pub leaves: Handle<StandardMaterial>,
     pub skid_mesh: Handle<Mesh>,
     pub skid_material: Handle<StandardMaterial>,
 }
@@ -96,6 +100,81 @@ pub fn shard_positions(seed: u64) -> Vec<Vec3> {
     }
 
     chosen
+}
+
+/// Street lamps and trees. Small props, but they give the streets scale: without
+/// them the buildings have no reference height and the city reads as flat.
+fn spawn_street_furniture(
+    commands: &mut Commands,
+    art: &Art,
+    pole_mesh: &Handle<Mesh>,
+    head_mesh: &Handle<Mesh>,
+    trunk_mesh: &Handle<Mesh>,
+    canopy_mesh: &Handle<Mesh>,
+) {
+    let mut index = 0;
+
+    for line in ROAD_LINES.iter() {
+        for step in 0..6 {
+            let along = (step as f32 - 2.5) * PITCH;
+            let side = if step % 2 == 0 { 6.2 } else { -6.2 };
+
+            for (x, z) in [(*line + side, along), (along, *line + side)] {
+                commands.spawn((
+                    Mesh3d(pole_mesh.clone()),
+                    MeshMaterial3d(art.lamp_metal.clone()),
+                    Transform::from_xyz(x, 2.0, z).with_scale(Vec3::new(0.16, 4.0, 0.16)),
+                    CityEntity,
+                ));
+                commands.spawn((
+                    Mesh3d(head_mesh.clone()),
+                    MeshMaterial3d(art.lamp_glass.clone()),
+                    Transform::from_xyz(x, 4.15, z).with_scale(Vec3::new(0.34, 0.3, 0.34)),
+                    CityEntity,
+                ));
+
+                // only some lamps cast light: a hundred point lights would cost
+                // more than they add
+                index += 1;
+                if index % 9 == 0 {
+                    commands.spawn((
+                        PointLight {
+                            intensity: 90_000.0,
+                            range: 16.0,
+                            ..default()
+                        },
+                        Transform::from_xyz(x, 4.0, z),
+                        CityEntity,
+                    ));
+                }
+            }
+        }
+    }
+
+    // a tree on every other pavement block
+    let half = (BLOCKS_PER_SIDE - 1) as f32 / 2.0;
+    for gx in 0..BLOCKS_PER_SIDE {
+        for gz in 0..BLOCKS_PER_SIDE {
+            if (gx + gz) % 2 != 0 {
+                continue;
+            }
+            let x = (gx as f32 - half) * PITCH - 8.0;
+            let z = (gz as f32 - half) * PITCH - 8.0;
+
+            commands.spawn((
+                Mesh3d(trunk_mesh.clone()),
+                MeshMaterial3d(art.bark.clone()),
+                Transform::from_xyz(x, 1.1, z).with_scale(Vec3::new(0.32, 2.2, 0.32)),
+                CityEntity,
+            ));
+            commands.spawn((
+                Mesh3d(canopy_mesh.clone()),
+                MeshMaterial3d(art.leaves.clone()),
+                Transform::from_xyz(x, 3.0, z).with_scale(Vec3::new(2.6, 2.2, 2.6)),
+                CityEntity,
+            ));
+        }
+    }
 }
 
 /// Dashed centre lines down every road. Cheap, and they do more for "this is a
@@ -254,6 +333,27 @@ pub fn setup(
             perceptual_roughness: 0.7,
             ..default()
         }),
+        lamp_metal: materials.add(StandardMaterial {
+            base_color: Color::srgb(0.20, 0.21, 0.23),
+            metallic: 0.8,
+            perceptual_roughness: 0.4,
+            ..default()
+        }),
+        lamp_glass: materials.add(StandardMaterial {
+            base_color: Color::srgb(1.0, 0.88, 0.62),
+            perceptual_roughness: 0.2,
+            ..default()
+        }),
+        bark: materials.add(StandardMaterial {
+            base_color: Color::srgb(0.24, 0.17, 0.12),
+            perceptual_roughness: 0.9,
+            ..default()
+        }),
+        leaves: materials.add(StandardMaterial {
+            base_color: Color::srgb(0.20, 0.38, 0.19),
+            perceptual_roughness: 0.85,
+            ..default()
+        }),
         skid_mesh: cube.clone(),
         skid_material: materials.add(StandardMaterial {
             base_color: Color::srgb(0.07, 0.07, 0.08),
@@ -264,6 +364,19 @@ pub fn setup(
 
     spawn_city(&mut commands, &art, session.seed);
     spawn_road_paint(&mut commands, &art);
+
+    let pole_mesh = cube.clone();
+    let head_mesh = cube.clone();
+    let trunk_mesh = cube.clone();
+    let canopy_mesh = meshes.add(Sphere::new(0.5));
+    spawn_street_furniture(
+        &mut commands,
+        &art,
+        &pole_mesh,
+        &head_mesh,
+        &trunk_mesh,
+        &canopy_mesh,
+    );
     spawn_shards(&mut commands, &art, &session.shards);
 
     // ---- the car

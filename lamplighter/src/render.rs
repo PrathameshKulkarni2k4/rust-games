@@ -37,6 +37,7 @@ pub struct Art {
     pub dark: Handle<ColorMaterial>,
     pub lit: Handle<ColorMaterial>,
     pub dark_alt: Handle<ColorMaterial>,
+    pub wall_alt: Handle<ColorMaterial>,
     pub lit_alt: Handle<ColorMaterial>,
     pub glow: Handle<ColorMaterial>,
     pub stairs: Handle<ColorMaterial>,
@@ -67,6 +68,7 @@ pub fn setup(
         dark: materials.add(Color::srgb(0.05, 0.05, 0.07)),
         lit: materials.add(Color::srgb(0.46, 0.33, 0.15)),
         dark_alt: materials.add(Color::srgb(0.065, 0.065, 0.09)),
+        wall_alt: materials.add(Color::srgb(0.165, 0.175, 0.225)),
         lit_alt: materials.add(Color::srgb(0.52, 0.37, 0.17)),
         glow: materials.add(Color::srgba(1.0, 0.85, 0.45, 0.16)),
         stairs: materials.add(Color::srgb(0.25, 0.45, 0.42)),
@@ -261,7 +263,15 @@ pub fn refresh_tiles(
             art.unseen.clone()
         } else {
             match map.tiles[i] {
-                Tile::Wall => art.wall.clone(),
+                Tile::Wall => {
+                    // two tones, banded by row: reads as courses of stone
+                    let here = IVec2::new(i as i32 % map.w, i as i32 / map.w);
+                    if (here.x + here.y * 3) % 2 == 0 {
+                        art.wall.clone()
+                    } else {
+                        art.wall_alt.clone()
+                    }
+                }
                 Tile::Stairs => {
                     if run.relic {
                         art.stairs_open.clone()
