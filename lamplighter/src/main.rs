@@ -276,6 +276,7 @@ struct Run {
     shadow_hp: i32,
     oil: i32,
     relic: bool,
+    oil_taken: bool,
     phase: Phase,
     message: String,
 }
@@ -288,6 +289,7 @@ impl Run {
             shadow_hp: SHADOW_HP,
             oil: START_OIL,
             relic: false,
+            oil_taken: false,
             phase: Phase::Playing,
             message: String::from("Take the relic. Reach the stairs. Keep your oil."),
         }
@@ -302,6 +304,12 @@ struct PlayerSprite;
 
 #[derive(Component)]
 struct ShadowSprite;
+
+#[derive(Component)]
+struct RelicSprite;
+
+#[derive(Component)]
+struct OilSprite;
 
 #[derive(Component)]
 struct Hud;
@@ -344,7 +352,7 @@ fn main() {
         .add_systems(Startup, (setup, initial_light).chain())
         .add_systems(
             Update,
-            (handle_input, shadow_step, check_end, sync_sprites, refresh_tiles)
+            (handle_input, shadow_step, check_end, sync_sprites, sync_pickups, refresh_tiles)
                 .chain()
                 .run_if(is_playing),
         )
@@ -417,6 +425,24 @@ fn setup(
         ShadowSprite,
     ));
 
+    let relic_at = world_of(find_symbol('r'), map.w, map.h);
+    commands.spawn((
+        Mesh2d(meshes.add(Rectangle::new(TILE * 0.5, TILE * 0.5))),
+        MeshMaterial2d(materials.add(Color::srgb(1.00, 0.80, 0.15))),
+        Transform::from_xyz(relic_at.x, relic_at.y, 1.5),
+        Visibility::Visible,
+        RelicSprite,
+    ));
+
+    let oil_at = world_of(find_symbol('o'), map.w, map.h);
+    commands.spawn((
+        Mesh2d(meshes.add(Rectangle::new(TILE * 0.4, TILE * 0.4))),
+        MeshMaterial2d(materials.add(Color::srgb(0.35, 0.65, 0.95))),
+        Transform::from_xyz(oil_at.x, oil_at.y, 1.5),
+        Visibility::Visible,
+        OilSprite,
+    ));
+
     commands.spawn((
         Text::new("LAMPLIGHTER"),
         TextFont {
@@ -471,8 +497,11 @@ fn handle_input(
 
     match symbol_at(target) {
         Some('o') => {
-            run.oil = (run.oil + 25).min(120);
-            run.message = String::from("You find a jar of oil.");
+            if !run.oil_taken {
+                run.oil = (run.oil + 25).min(120);
+                run.oil_taken = true;
+                run.message = String::from("You find a jar of oil.");
+            }
         }
         Some('r') => {
             run.relic = true;
@@ -556,6 +585,27 @@ fn sync_sprites(
         let at = world_of(run.shadow, map.w, map.h);
         transform.translation.x = at.x;
         transform.translation.y = at.y;
+    }
+}
+
+fn sync_pickups(
+    run: Res<Run>,
+    mut relic: Query<&mut Visibility, (With<RelicSprite>, Without<OilSprite>)>,
+    mut oil: Query<&mut Visibility, (With<OilSprite>, Without<RelicSprite>)>,
+) {
+    if let Ok(mut visibility) = relic.single_mut() {
+        *visibility = if run.relic {
+            Visibility::Hidden
+        } else {
+            Visibility::Visible
+        };
+    }
+    if let Ok(mut visibility) = oil.single_mut() {
+        *visibility = if run.oil_taken {
+            Visibility::Hidden
+        } else {
+            Visibility::Visible
+        };
     }
 }
 
