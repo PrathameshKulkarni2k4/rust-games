@@ -61,6 +61,8 @@ pub const ROAD_LINES: [f32; 6] = [-77.0, -46.5, -15.5, 15.5, 46.5, 77.0];
 pub const MISSION_TIME: f32 = 150.0;
 /// Attempts per session. Lose them all and the session is over.
 pub const ATTEMPTS: u32 = 3;
+/// Cash per shard, and the ranks that pay out.
+pub const CASH_PER_SHARD: u32 = 100;
 /// Seconds the clock loses when a patrol catches you. Being busted has to hurt.
 pub const BUST_PENALTY: f32 = 15.0;
 

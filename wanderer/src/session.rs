@@ -116,6 +116,7 @@ pub fn session_input(
             progress.runs_played = 0;
             progress.shards_session = 0;
             progress.best_run = 0;
+            progress.cash = 0;
             progress.run_settled = false;
 
             session.next();

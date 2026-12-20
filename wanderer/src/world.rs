@@ -4,6 +4,7 @@
 //! different hunt. Everything the generator spawns carries `CityEntity`, which is
 //! what lets a restart wipe it cleanly.
 
+use bevy::color::LinearRgba;
 use bevy::prelude::*;
 
 use crate::camera::ThirdPersonCamera;
@@ -146,11 +147,11 @@ fn spawn_street_furniture(
                 if index % 3 == 0 {
                     commands.spawn((
                         PointLight {
-                            intensity: 240_000.0,
-                            range: 22.0,
+                            intensity: 900_000.0,
+                            range: 30.0,
                             ..default()
                         },
-                        Transform::from_xyz(x, 3.9, z),
+                        Transform::from_xyz(x, 3.8, z),
                         CityEntity,
                     ));
                 }
@@ -373,6 +374,8 @@ pub fn setup(
         lamp_glass: materials.add(StandardMaterial {
             base_color: Color::srgb(1.0, 0.94, 0.78),
             perceptual_roughness: 0.15,
+            // emissive is what makes it look lit rather than just pale
+            emissive: LinearRgba::rgb(6.0, 5.0, 3.2),
             ..default()
         }),
         bark: materials.add(StandardMaterial {
@@ -399,11 +402,13 @@ pub fn setup(
         headlight: materials.add(StandardMaterial {
             base_color: Color::srgb(1.0, 0.97, 0.88),
             perceptual_roughness: 0.1,
+            emissive: LinearRgba::rgb(4.0, 3.8, 3.2),
             ..default()
         }),
         taillight: materials.add(StandardMaterial {
             base_color: Color::srgb(0.85, 0.06, 0.10),
             perceptual_roughness: 0.2,
+            emissive: LinearRgba::rgb(3.0, 0.15, 0.2),
             ..default()
         }),
         trim: materials.add(StandardMaterial {
@@ -567,7 +572,7 @@ pub fn setup(
     // from the sun reads as black and the city looks like flat cardboard.
     commands.spawn((
         DirectionalLight {
-            illuminance: 2_600.0,
+            illuminance: 9_000.0,
             color: Color::srgb(0.62, 0.70, 0.92),
             ..default()
         },

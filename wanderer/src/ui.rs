@@ -39,6 +39,12 @@ pub struct Progress {
     pub best_run: u32,
     /// Set once a finished run has had its consequences applied.
     pub run_settled: bool,
+    /// Cash banked this session.
+    pub cash: u32,
+    /// Rank of the last finished run.
+    pub rank: char,
+    /// Best rank ever, from the save file.
+    pub best_rank: char,
 }
 
 impl Progress {
@@ -49,12 +55,15 @@ impl Progress {
             message: String::from("Five shards, somewhere in the city. There is a car."),
             time_left: MISSION_TIME,
             state: RunState::Title,
-            best_time: crate::save::load_best(),
+            best_time: crate::save::load().best_time,
+            best_rank: crate::save::load().best_rank,
             attempts_left: ATTEMPTS,
             runs_played: 0,
             shards_session: 0,
             best_run: 0,
             run_settled: false,
+            cash: 0,
+            rank: 'D',
         }
     }
 }
@@ -83,9 +92,29 @@ pub fn settle_run(mut progress: ResMut<Progress>) {
     progress.best_run = progress.best_run.max(progress.collected);
     progress.attempts_left = progress.attempts_left.saturating_sub(1);
 
-    if progress.state == RunState::Won && progress.time_left > progress.best_time {
-        progress.best_time = progress.time_left;
-        crate::save::record_win(progress.time_left);
+    progress.cash += progress.collected * CASH_PER_SHARD;
+    progress.rank = crate::save::rank_for(
+        progress.collected,
+        progress.total,
+        progress.time_left,
+    );
+
+    // a finished run can set two records: fastest clean time, and best rank
+    let mut record = crate::save::load();
+    let mut changed = false;
+
+    if progress.state == RunState::Won && progress.time_left > record.best_time {
+        record.best_time = progress.time_left;
+        progress.best_time = record.best_time;
+        changed = true;
+    }
+    if crate::save::rank_value(progress.rank) > crate::save::rank_value(record.best_rank) {
+        record.best_rank = progress.rank;
+        progress.best_rank = record.best_rank;
+        changed = true;
+    }
+    if changed {
+        crate::save::store(record);
     }
 
     if progress.attempts_left == 0 {
@@ -150,13 +179,15 @@ pub fn update_hud(
                 level => "*".repeat(level as usize),
             };
             format!(
-                "WANDERER v{}   {}/{} shards   wanted: {}   {:.0}s   attempts {}\n{:.0} fps  {:.1} ms  {}   {}\n{}\n{}\nWASD   SPACE jump   F car   ESC pause   M mute",
+                "WANDERER v{}   {}/{} shards   wanted: {}   {:.0}s   attempts {}   ${}   rank {}\n{:.0} fps  {:.1} ms  {}   {}\n{}\n{}\nWASD   SPACE jump   F car   ESC pause   M mute",
                 env!("CARGO_PKG_VERSION"),
                 progress.collected,
                 progress.total,
                 stars,
                 progress.time_left.max(0.0),
                 progress.attempts_left,
+                progress.cash,
+                progress.rank,
                 perf.fps,
                 perf.frame_ms,
                 perf.grade(),
@@ -167,7 +198,9 @@ pub fn update_hud(
         }
         RunState::Paused => format!("PAUSED\n\n{}\n\nESC to resume", progress.message),
         RunState::Won => format!(
-            "ALL FIVE SHARDS\n\nYou finished with {:.0}s to spare.\n\nAttempts left: {}\nPRESS R FOR ANOTHER RUN",
+            "ALL FIVE SHARDS\n\nRank {}   +${}\nYou finished with {:.0}s to spare.\n\nAttempts left: {}\nPRESS R FOR ANOTHER RUN",
+            progress.rank,
+            progress.collected * CASH_PER_SHARD,
             progress.time_left.max(0.0),
             progress.attempts_left
         ),
@@ -180,13 +213,16 @@ pub fn update_hud(
              Runs played      {}\n\
              Shards collected {}\n\
              Best single run  {}/{}\n\
-             Best clean time  {:.0}s\n\n\
+             Cash banked      ${}\n\
+             Best clean time  {:.0}s   best rank {}\n\n\
              PRESS R TO START A NEW SESSION",
             progress.runs_played,
             progress.shards_session,
             progress.best_run,
             progress.total,
-            progress.best_time
+            progress.cash,
+            progress.best_time,
+            progress.best_rank
         ),
     };
 

@@ -43,7 +43,9 @@ pub fn apply_sky(
     let elevation = (clock.t * std::f32::consts::TAU).sin();
 
     for (mut sun, mut transform) in &mut suns {
-        sun.illuminance = 250.0 + day * 13_750.0;
+        // A floor, not zero: moonlight and street light are a thing. At 250 lux
+        // the world went black and the road disappeared.
+        sun.illuminance = 1_400.0 + day * 12_600.0;
         sun.color = Color::srgb(1.0, 0.62 + day * 0.33, 0.42 + day * 0.48);
         transform.translation = Vec3::new(elevation * 70.0, 15.0 + elevation * 55.0, 25.0);
         transform.look_at(Vec3::ZERO, Vec3::Y);
@@ -51,10 +53,11 @@ pub fn apply_sky(
 
     // dusk is the interesting part: warm, not just dark
     let dusk = (1.0 - (day - 0.35).abs() * 3.0).clamp(0.0, 1.0);
+    // the night sky keeps a cold blue instead of going to black
     clear.0 = Color::srgb(
-        0.04 + day * 0.51 + dusk * 0.20,
-        0.05 + day * 0.65 + dusk * 0.06,
-        0.11 + day * 0.74 - dusk * 0.05,
+        0.10 + day * 0.45 + dusk * 0.20,
+        0.12 + day * 0.58 + dusk * 0.06,
+        0.22 + day * 0.63 - dusk * 0.05,
     );
 }
 

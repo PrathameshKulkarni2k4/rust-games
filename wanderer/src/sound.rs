@@ -32,7 +32,7 @@ pub struct SirenLoop {
 /// The looping engine drone. Its playback speed follows the car.
 #[derive(Component)]
 pub struct EngineLoop {
-    last_muted: bool,
+    playing: bool,
 }
 
 pub struct SoundPlugin;
@@ -97,7 +97,7 @@ fn spawn_engine(mut commands: Commands, assets: Res<AssetServer>) {
     commands.spawn((
         AudioPlayer::new(assets.load("sounds/engine.ogg")),
         PlaybackSettings::LOOP,
-        EngineLoop { last_muted: false },
+        EngineLoop { playing: false },
     ));
 }
 
@@ -109,19 +109,19 @@ pub fn engine_audio(
     mut engines: Query<(&mut EngineLoop, &mut AudioSink)>,
 ) {
     let speed = cars.single().map(|car| car.speed.abs()).unwrap_or(0.0);
-    let driving = *mode == Mode::Driving;
 
-    for (mut engine, mut sink) in &mut engines {
-        if engine.last_muted != sfx.muted {
-            sink.toggle_mute();
-            engine.last_muted = sfx.muted;
+    // Only while you are actually driving, and only if sound is on. A drone that
+    // runs on the title screen is just noise.
+    let should_play = *mode == Mode::Driving && !sfx.muted;
+
+    for (mut engine, sink) in &mut engines {
+        if engine.playing != should_play {
+            sink.toggle_playback();
+            engine.playing = should_play;
         }
-        let target = if driving {
-            0.62 + (speed / CAR_MAX_FORWARD).min(1.0) * 0.95
-        } else {
-            0.5
-        };
-        sink.set_speed(target);
+        if should_play {
+            sink.set_speed(0.62 + (speed / CAR_MAX_FORWARD).min(1.0) * 0.95);
+        }
     }
 }
 
