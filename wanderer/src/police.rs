@@ -5,7 +5,7 @@ use bevy::prelude::*;
 use crate::car::Car;
 use crate::config::*;
 use crate::player::Player;
-use crate::ui::Progress;
+use crate::ui::{playing, Progress};
 use crate::world::Art;
 use crate::shared::{GameSet, Mode};
 use crate::sound::{play, Sfx};
@@ -197,7 +197,9 @@ pub fn busted(
     }
     play(&mut commands, &sfx, &sfx.busted);
     wanted.heat = 0.0;
-    progress.message = String::from("Busted. The heat is off.");
+    // being caught has to hurt, or there is no reason to run
+    progress.time_left = (progress.time_left - BUST_PENALTY).max(0.0);
+    progress.message = format!("Busted. The heat is off, and you lost {}s.", BUST_PENALTY as i32);
 }
 
 pub struct PolicePlugin;
@@ -206,7 +208,9 @@ impl Plugin for PolicePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Wanted>().add_systems(
             Update,
-            (heat_system, spawn_cops, chase_cops, busted).in_set(GameSet::Ai),
+            (heat_system, spawn_cops, chase_cops, busted)
+                .run_if(playing)
+                .in_set(GameSet::Ai),
         );
     }
 }

@@ -4,6 +4,7 @@ use bevy::prelude::*;
 
 use crate::config::*;
 use crate::shared::{on_foot, GameSet};
+use crate::ui::playing;
 
 #[derive(Component)]
 pub struct Player {
@@ -84,7 +85,10 @@ pub struct PlayerPlugin;
 
 impl Plugin for PlayerPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, walk.run_if(on_foot).in_set(GameSet::Movement))
-            .add_systems(Update, apply_gravity.in_set(GameSet::Movement));
+        app.add_systems(
+            Update,
+            walk.run_if(on_foot).run_if(playing).in_set(GameSet::Movement),
+        )
+        .add_systems(Update, apply_gravity.run_if(playing).in_set(GameSet::Movement));
     }
 }

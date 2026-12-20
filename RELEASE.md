@@ -1,4 +1,6 @@
-# Shipping LAMPLIGHTER
+# Shipping a game
+
+Two games, one process. Replace the name and the copy, and the steps are the same.
 
 The last mile. Nothing here is code — it's the difference between "a project on
 GitHub" and "a game someone can download and play".
@@ -74,3 +76,50 @@ Be ready for it, because it's true and it's fine:
 
 Shipping something small and finished beats shipping nothing large and unfinished.
 That's the whole point of this file.
+
+
+---
+
+# Shipping WANDERER
+
+Same steps, different strings.
+
+## Build
+
+```
+cargo build --release -p wanderer
+```
+
+Output: `target\release\wanderer.exe`.
+
+## Package
+
+Folder `wanderer-windows` containing:
+
+- `wanderer.exe`
+- `assets\` — the whole folder (four `.ogg` clips)
+- `README.txt`, `LICENSE`
+
+Zip that folder.
+
+## itch.io
+
+- **Kind**: Executable, Windows, browser-play OFF.
+- Short description: *"Five shards, one city, 150 seconds, and police who don't like your driving."*
+- Cover: 630×500 — a shot from behind the car with the minimap in the corner reads best.
+- Screenshots: the title card, a police chase with `**` wanted, and a shard pickup.
+
+## The GIF
+
+Six seconds: drive fast enough to spawn a patrol, then the siren and the chase.
+The hook is *"I got a wanted level by speeding"* — that's the clip.
+
+## Checklist
+
+- [ ] `cargo build --release` succeeds
+- [ ] Title card appears; SPACE starts
+- [ ] ESC pauses; the world stops
+- [ ] The minimap tracks you, the shards and the patrols
+- [ ] Being busted costs 15 seconds — check the clock actually drops
+- [ ] Each restart gives different shard positions
+- [ ] Sound plays, M mutes

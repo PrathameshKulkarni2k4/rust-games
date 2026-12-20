@@ -33,9 +33,18 @@ heat resets, they vanish.
 
 Let the heat drop to zero on its own and they give up and despawn.
 
+## The minimap
+
+Top-right panel: gold dots are shards (they vanish when collected), red dots are
+patrol cars, the white dot is you. Built from UI nodes rather than a second
+camera — screen-space positioning is already solved for you there.
+
 ## The mission
 
-You have **150 seconds** to collect all five shards. The HUD shows the clock and
+You have **150 seconds** to collect all five shards, and every run is different:
+shard positions come from the run's seed, so `R` gives you a new hunt. Being
+caught by a patrol costs **15 seconds**, which is what makes the wanted level
+worth avoiding. The HUD shows the clock and
 the state: `COMPLETE` when the last shard is in hand, `TIME UP` when the clock
 runs out. `R` restarts with a fresh clock, fresh shards and a clean record.
 
@@ -61,10 +70,13 @@ so a hundred pickups don't leave a hundred dead audio entities behind.
 
 | Key | Action |
 |---|---|
+| `Space` / `Enter` | start from the title card |
 | `WASD` / arrows | walk, or drive when in the car |
 | `Space` | jump (on foot only) |
 | `F` | enter / leave the car |
-| `R` | reset everything |
+| `ESC` / `P` | pause and resume |
+| `R` | new run after a win or a loss |
+| `M` | mute |
 
 ## Run it
 

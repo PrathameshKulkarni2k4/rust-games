@@ -8,6 +8,7 @@ use crate::config::*;
 use crate::player::Player;
 use crate::police::Cop;
 use crate::shared::GameSet;
+use crate::ui::playing;
 use crate::world::Obstacle;
 
 pub fn collide(
@@ -44,6 +45,6 @@ pub struct PhysicsPlugin;
 
 impl Plugin for PhysicsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, collide.in_set(GameSet::Physics));
+        app.add_systems(Update, collide.run_if(playing).in_set(GameSet::Physics));
     }
 }

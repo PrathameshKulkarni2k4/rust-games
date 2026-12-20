@@ -6,23 +6,29 @@ use crate::camera::ThirdPersonCamera;
 use crate::car::Car;
 use crate::config::*;
 use crate::player::Player;
+use crate::session::Session;
 use crate::shared::GameSet;
 use crate::sound::{play, Sfx};
-use crate::ui::{Hud, Progress};
+use crate::ui::{playing, Hud, Progress, RunState};
 
 #[derive(Component)]
 pub struct Obstacle {
     pub half: Vec3,
 }
 
+/// Which slot in `Session::shards` this shard entity represents.
 #[derive(Component)]
-pub struct Shard;
+pub struct Shard {
+    pub slot: usize,
+}
 
-/// Handles the police and the shards need after startup.
+/// Handles the police, the shards and any respawn need.
 #[derive(Resource)]
 pub struct Art {
     pub cube: Handle<Mesh>,
     pub cop: Handle<StandardMaterial>,
+    pub shard_mesh: Handle<Mesh>,
+    pub shard_material: Handle<StandardMaterial>,
 }
 
 /// A tiny deterministic generator, so the city needs no `rand` crate.
@@ -42,10 +48,56 @@ impl Rng {
     }
 }
 
+/// Five shard positions on road intersections, picked from the run's seed so no
+/// two runs are the same hunt.
+pub fn shard_positions(seed: u64) -> Vec<Vec3> {
+    let mut rng = Rng(seed);
+    let mut chosen: Vec<Vec3> = Vec::new();
+    let lines = ROAD_LINES.len() as f32;
+
+    let mut guard = 0;
+    while chosen.len() < MAX_SHARDS && guard < 400 {
+        guard += 1;
+        let x = ROAD_LINES[(rng.next() * lines) as usize % ROAD_LINES.len()];
+        let z = ROAD_LINES[(rng.next() * lines) as usize % ROAD_LINES.len()];
+        let candidate = Vec3::new(x, 1.0, z);
+
+        // keep them spread out, so the hunt covers the map
+        if chosen.iter().any(|other| other.distance(candidate) < 34.0) {
+            continue;
+        }
+        chosen.push(candidate);
+    }
+
+    // deterministic fallback if the spread rule was too strict
+    let mut step = 0;
+    while chosen.len() < MAX_SHARDS {
+        let x = ROAD_LINES[step % ROAD_LINES.len()];
+        let z = ROAD_LINES[(step * 2 + 1) % ROAD_LINES.len()];
+        chosen.push(Vec3::new(x, 1.0, z));
+        step += 1;
+    }
+
+    chosen
+}
+
+pub fn spawn_shards(commands: &mut Commands, art: &Art, positions: &[Vec3]) {
+    for (slot, position) in positions.iter().enumerate() {
+        commands.spawn((
+            Mesh3d(art.shard_mesh.clone()),
+            MeshMaterial3d(art.shard_material.clone()),
+            Transform::from_translation(*position).with_scale(Vec3::new(0.45, 0.9, 0.45)),
+            Visibility::Visible,
+            Shard { slot },
+        ));
+    }
+}
+
 pub fn setup(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
+    session: Res<Session>,
 ) {
     // One unit cube, scaled per entity. Cheaper than a mesh per building.
     let cube = meshes.add(Cuboid::new(1.0, 1.0, 1.0));
@@ -89,7 +141,6 @@ pub fn setup(
             let centre_x = (gx as f32 - half) * PITCH;
             let centre_z = (gz as f32 - half) * PITCH;
 
-            // pavement slab
             commands.spawn((
                 Mesh3d(cube.clone()),
                 MeshMaterial3d(pavement.clone()),
@@ -97,7 +148,6 @@ pub fn setup(
                     .with_scale(Vec3::new(BLOCK, 0.3, BLOCK)),
             ));
 
-            // two or three buildings per block
             let count = if rng.next() < 0.45 { 3 } else { 2 };
             for _ in 0..count {
                 let width = rng.range(5.0, 9.0);
@@ -125,22 +175,6 @@ pub fn setup(
                 ));
             }
         }
-    }
-
-    // ---- shards
-    for position in SHARD_SPOTS.iter() {
-        commands.spawn((
-            Mesh3d(cube.clone()),
-            MeshMaterial3d(materials.add(StandardMaterial {
-                base_color: Color::srgb(1.0, 0.78, 0.15),
-                metallic: 0.7,
-                perceptual_roughness: 0.2,
-                ..default()
-            })),
-            Transform::from_translation(*position).with_scale(Vec3::new(0.45, 0.9, 0.45)),
-            Visibility::Visible,
-            Shard,
-        ));
     }
 
     // ---- the car
@@ -208,7 +242,15 @@ pub fn setup(
         Hud,
     ));
 
-    commands.insert_resource(Art {
+    let shard_mesh = meshes.add(Cuboid::new(1.0, 1.0, 1.0));
+    let shard_material = materials.add(StandardMaterial {
+        base_color: Color::srgb(1.0, 0.78, 0.15),
+        metallic: 0.7,
+        perceptual_roughness: 0.2,
+        ..default()
+    });
+
+    let art = Art {
         cube: cube.clone(),
         cop: materials.add(StandardMaterial {
             base_color: Color::srgb(0.09, 0.09, 0.12),
@@ -216,7 +258,12 @@ pub fn setup(
             perceptual_roughness: 0.5,
             ..default()
         }),
-    });
+        shard_mesh,
+        shard_material,
+    };
+
+    spawn_shards(&mut commands, &art, &session.shards);
+    commands.insert_resource(art);
 }
 
 pub fn spin_shards(time: Res<Time>, mut shards: Query<&mut Transform, With<Shard>>) {
@@ -245,8 +292,8 @@ pub fn collect_shards(
             play(&mut commands, &sfx, &sfx.pickup);
             progress.collected += 1;
             progress.message = if progress.collected >= progress.total {
-                progress.state = crate::ui::RunState::Won;
-                String::from("All five found. Press R to drive it again.")
+                progress.state = RunState::Won;
+                String::from("All five found.")
             } else {
                 format!("Shard {} of {}.", progress.collected, progress.total)
             };
@@ -258,7 +305,11 @@ pub struct WorldPlugin;
 
 impl Plugin for WorldPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, setup)
-            .add_systems(Update, (spin_shards, collect_shards).in_set(GameSet::Movement));
+        app.add_systems(Startup, setup).add_systems(
+            Update,
+            (spin_shards, collect_shards)
+                .run_if(playing)
+                .in_set(GameSet::Movement),
+        );
     }
 }

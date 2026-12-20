@@ -53,18 +53,20 @@ pub const ROAD_LINES: [f32; 6] = [-77.0, -46.5, -15.5, 15.5, 46.5, 77.0];
 
 // ---- the mission
 pub const MISSION_TIME: f32 = 150.0;
+/// Seconds the clock loses when a patrol catches you. Being busted has to hurt.
+pub const BUST_PENALTY: f32 = 15.0;
+
+// ---- minimap
+pub const MINIMAP_SIZE: f32 = 160.0;
+pub const MINIMAP_MARGIN: f32 = 14.0;
+/// The world spans roughly -95..95 on both axes.
+pub const WORLD_EXTENT: f32 = 95.0;
+pub const MAX_COPS: usize = 3;
+pub const MAX_SHARDS: usize = 5;
 
 // ---- starting positions
 pub const PLAYER_START: Vec3 = Vec3::new(15.5, PLAYER_HEIGHT * 0.5, 0.0);
 pub const CAR_START: Vec3 = Vec3::new(15.5, 1.0, 7.0);
-
-pub const SHARD_SPOTS: [Vec3; 5] = [
-    Vec3::new(15.5, 1.0, -20.0),
-    Vec3::new(-15.5, 1.0, 15.0),
-    Vec3::new(46.5, 1.0, -31.0),
-    Vec3::new(-46.5, 1.0, 31.0),
-    Vec3::new(0.0, 1.0, -46.5),
-];
 
 /// Road points a patrol car can appear at. The spawner picks the one furthest
 /// from the player, so nobody materialises in your face.

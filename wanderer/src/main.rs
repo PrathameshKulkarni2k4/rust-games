@@ -2,31 +2,35 @@
 //! can drive, five shards on a 150-second clock, and police that chase you when
 //! you speed.
 //!
-//! `main` does one job: wire the plugins together. Every feature lives in its
-//! own module and registers its own systems through a plugin, the way Bevy
-//! projects are conventionally built.
+//! `main` does one job: wire the plugins together.
 //!
 //! Layout:
-//!   shared   Mode, run conditions, and the GameSet ordering enum
-//!   config   every tunable number
-//!   world    city generation, shards, scene setup
-//!   player   walking, jumping, gravity
-//!   car      driving, getting in and out
-//!   camera   the third-person rig
-//!   police   heat, wanted level, patrol cars
-//!   physics  collision against buildings
-//!   ui       mission state and HUD
+//!   shared    Mode, run conditions helpers, and the GameSet ordering enum
+//!   config    every tunable number
+//!   session   one run: its seed, its shards, and start/pause/restart
+//!   world     city generation, shards, scene setup
+//!   player    walking, jumping, gravity
+//!   car       driving, getting in and out
+//!   camera    the third-person rig
+//!   police    heat, wanted level, patrol cars
+//!   physics   collision against buildings
+//!   minimap   the corner panel
+//!   ui        mission state and HUD
+//!   sound     generated clips
 //!
-//! Controls:  WASD walk / drive,  SPACE jump,  F enter or leave the car,  R reset.
+//! Controls:  WASD walk / drive,  SPACE jump,  F enter or leave the car,
+//!            ESC pause,  R restart,  M mute.
 //!
 //! Run:  cargo run -p wanderer
 
 mod camera;
 mod car;
 mod config;
+mod minimap;
 mod physics;
 mod player;
 mod police;
+mod session;
 mod shared;
 mod sound;
 mod ui;
@@ -35,15 +39,16 @@ mod world;
 use bevy::prelude::*;
 
 use camera::CameraPlugin;
-use car::{Car, CarPlugin};
-use config::*;
+use car::CarPlugin;
+use minimap::MinimapPlugin;
 use physics::PhysicsPlugin;
-use player::{Player, PlayerPlugin};
-use police::{Cop, PolicePlugin, Wanted};
+use player::PlayerPlugin;
+use police::PolicePlugin;
+use session::SessionPlugin;
 use shared::{GameSet, Mode};
 use sound::SoundPlugin;
-use ui::{Progress, UiPlugin};
-use world::{Shard, WorldPlugin};
+use ui::UiPlugin;
+use world::WorldPlugin;
 
 fn main() {
     App::new()
@@ -71,6 +76,7 @@ fn main() {
                 .chain(),
         )
         .add_plugins((
+            SessionPlugin,
             WorldPlugin,
             PlayerPlugin,
             CarPlugin,
@@ -78,51 +84,8 @@ fn main() {
             PolicePlugin,
             PhysicsPlugin,
             UiPlugin,
+            MinimapPlugin,
             SoundPlugin,
         ))
-        .add_systems(Update, reset.in_set(GameSet::Rules))
         .run();
-}
-
-fn reset(
-    keys: Res<ButtonInput<KeyCode>>,
-    mut commands: Commands,
-    mut progress: ResMut<Progress>,
-    mut mode: ResMut<Mode>,
-    mut wanted: ResMut<Wanted>,
-    cops: Query<Entity, With<Cop>>,
-    mut players: Query<(&mut Transform, &mut Visibility), (With<Player>, Without<Car>)>,
-    mut cars: Query<(&mut Transform, &mut Car), Without<Player>>,
-    mut shards: Query<&mut Visibility, (With<Shard>, Without<Player>, Without<Car>)>,
-) {
-    if !keys.just_pressed(KeyCode::KeyR) {
-        return;
-    }
-
-    progress.collected = 0;
-    progress.message = String::from("Five shards, somewhere in the city. There is a car.");
-    progress.time_left = MISSION_TIME;
-    progress.state = ui::RunState::Playing;
-    *mode = Mode::OnFoot;
-    wanted.heat = 0.0;
-
-    for entity in &cops {
-        commands.entity(entity).despawn();
-    }
-
-    for mut visibility in &mut shards {
-        *visibility = Visibility::Visible;
-    }
-
-    if let Ok((mut transform, mut visibility)) = players.single_mut() {
-        transform.translation = PLAYER_START;
-        *visibility = Visibility::Visible;
-    }
-
-    if let Ok((mut transform, mut car)) = cars.single_mut() {
-        transform.translation = CAR_START;
-        transform.rotation = Quat::IDENTITY;
-        car.speed = 0.0;
-        car.heading = 0.0;
-    }
 }

@@ -5,7 +5,7 @@ use bevy::prelude::*;
 
 use crate::config::*;
 use crate::player::Player;
-use crate::ui::Progress;
+use crate::ui::{playing, Progress};
 use crate::shared::{driving, GameSet, Mode};
 use crate::sound::{play, Sfx};
 
@@ -134,8 +134,9 @@ impl Plugin for CarPlugin {
             Update,
             (drive, seat_player_in_car)
                 .run_if(driving)
+                .run_if(playing)
                 .in_set(GameSet::Movement),
         )
-        .add_systems(Update, enter_or_leave_car.in_set(GameSet::Input));
+        .add_systems(Update, enter_or_leave_car.run_if(playing).in_set(GameSet::Input));
     }
 }
