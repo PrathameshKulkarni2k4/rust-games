@@ -6,6 +6,7 @@ use crate::camera::ThirdPersonCamera;
 use crate::car::Car;
 use crate::config::*;
 use crate::player::Player;
+use crate::shared::GameSet;
 use crate::ui::{Hud, Progress};
 
 #[derive(Component)]
@@ -246,5 +247,14 @@ pub fn collect_shards(
                 format!("Shard {} of {}.", progress.collected, progress.total)
             };
         }
+    }
+}
+
+pub struct WorldPlugin;
+
+impl Plugin for WorldPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(Startup, setup)
+            .add_systems(Update, (spin_shards, collect_shards).in_set(GameSet::Movement));
     }
 }

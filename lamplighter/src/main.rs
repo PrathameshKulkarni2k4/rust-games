@@ -1,7 +1,11 @@
 //! LAMPLIGHTER — a top-down roguelike in Bevy 0.20 where light is a currency
 //! you spend to buy ground.
 //!
+//! `main` does one job: wire the plugins together. Every feature lives in its
+//! own module and registers its own systems through a plugin.
+//!
 //! Layout:
+//!   shared   the GameSet ordering enum
 //!   config   every tunable number
 //!   map      cellar generation, line of sight, light, shadow pathfinding
 //!   game     the run: oil, lamps, relic, and every way it can end
@@ -16,15 +20,17 @@ mod config;
 mod game;
 mod map;
 mod render;
+mod shared;
 mod ui;
 
 use bevy::prelude::*;
 
 use config::*;
-use game::{check_end, handle_input, restart, shadow_step, Phase, Run, ShadowClock};
-use map::{build, Map};
-use render::{initial_light, refresh_tiles, setup, sync_pickups, sync_sprites};
-use ui::update_hud;
+use game::GamePlugin;
+use map::build;
+use render::RenderPlugin;
+use shared::GameSet;
+use ui::UiPlugin;
 
 fn main() {
     let (map, run) = build(SEED);
@@ -40,33 +46,17 @@ fn main() {
         }))
         .insert_resource(map)
         .insert_resource(run)
-        .insert_resource(ShadowClock(Timer::from_seconds(
-            SHADOW_INTERVAL,
-            TimerMode::Repeating,
-        )))
-        .add_systems(Startup, (setup, initial_light).chain())
-        .add_systems(
+        .configure_sets(
             Update,
             (
-                handle_input,
-                shadow_step,
-                check_end,
-                sync_sprites,
-                sync_pickups,
-                refresh_tiles,
+                GameSet::Input,
+                GameSet::Ai,
+                GameSet::Rules,
+                GameSet::Render,
+                GameSet::Ui,
             )
-                .chain()
-                .run_if(is_playing),
+                .chain(),
         )
-        .add_systems(Update, update_hud)
-        .add_systems(Update, restart.run_if(is_over))
+        .add_plugins((GamePlugin, RenderPlugin, UiPlugin))
         .run();
-}
-
-fn is_playing(run: Res<Run>) -> bool {
-    run.phase == Phase::Playing
-}
-
-fn is_over(run: Res<Run>) -> bool {
-    run.phase != Phase::Playing
 }

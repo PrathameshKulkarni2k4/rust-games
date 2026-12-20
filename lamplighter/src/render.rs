@@ -6,6 +6,7 @@ use bevy::prelude::*;
 use crate::config::*;
 use crate::game::Run;
 use crate::map::{recompute_light, world_of, Map, Tile};
+use crate::shared::GameSet;
 use crate::ui::Hud;
 
 #[derive(Component)]
@@ -223,5 +224,20 @@ pub fn refresh_tiles(
                 material.0 = wanted;
             }
         }
+    }
+}
+
+pub struct RenderPlugin;
+
+impl Plugin for RenderPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(Startup, (setup, initial_light).chain())
+            .add_systems(
+                Update,
+                (sync_sprites, sync_pickups, refresh_tiles)
+                    .chain()
+                    .run_if(crate::game::is_playing)
+                    .in_set(GameSet::Render),
+            );
     }
 }

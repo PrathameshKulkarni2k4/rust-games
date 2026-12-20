@@ -40,6 +40,22 @@ wanderer/src/          lamplighter/src/
 `config.rs` is where tuning lives in both — change a number, rerun, feel it.
 Nothing else in the codebase needs to know.
 
+### Plugins, not a pile of systems
+
+Each module owns its own registration. `car.rs` exposes a `CarPlugin` that adds
+the car's systems; `police.rs` exposes a `PolicePlugin`; and `main.rs` does
+nothing but wire them together:
+
+```rust
+.add_plugins((WorldPlugin, PlayerPlugin, CarPlugin, CameraPlugin,
+              PolicePlugin, PhysicsPlugin, UiPlugin))
+```
+
+Ordering lives in exactly one place — a `GameSet` enum in `shared.rs`, chained
+once in `main.rs`. Plugins drop their systems into `GameSet::Movement`,
+`GameSet::Ai`, `GameSet::Ui` and so on, so no module has to know what runs before
+it. Adding a feature is: new file, new plugin, one line in `main.rs`.
+
 ## Why this repo exists
 
 Small games, finished, shipped. Not a tutorial collection and not a framework —

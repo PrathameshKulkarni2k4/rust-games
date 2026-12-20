@@ -2,7 +2,12 @@
 //! can drive, five shards on a 150-second clock, and police that chase you when
 //! you speed.
 //!
+//! `main` does one job: wire the plugins together. Every feature lives in its
+//! own module and registers its own systems through a plugin, the way Bevy
+//! projects are conventionally built.
+//!
 //! Layout:
+//!   shared   Mode, run conditions, and the GameSet ordering enum
 //!   config   every tunable number
 //!   world    city generation, shards, scene setup
 //!   player   walking, jumping, gravity
@@ -22,24 +27,21 @@ mod config;
 mod physics;
 mod player;
 mod police;
+mod shared;
 mod ui;
 mod world;
 
 use bevy::prelude::*;
 
-use car::{drive, enter_or_leave_car, seat_player_in_car, Car};
+use camera::CameraPlugin;
+use car::{Car, CarPlugin};
 use config::*;
-use physics::collide;
-use player::{apply_gravity, walk, Player};
-use police::{busted, chase_cops, heat_system, spawn_cops, Cop, Wanted};
-use ui::{tick_mission, update_hud, Progress};
-use world::{collect_shards, setup, spin_shards, Shard};
-
-#[derive(Resource, PartialEq, Eq, Clone, Copy)]
-pub enum Mode {
-    OnFoot,
-    Driving,
-}
+use physics::PhysicsPlugin;
+use player::{Player, PlayerPlugin};
+use police::{Cop, PolicePlugin, Wanted};
+use shared::{GameSet, Mode};
+use ui::{Progress, UiPlugin};
+use world::{Shard, WorldPlugin};
 
 fn main() {
     App::new()
@@ -53,36 +55,30 @@ fn main() {
         }))
         .insert_resource(ClearColor(Color::srgb(0.55, 0.70, 0.85)))
         .insert_resource(Mode::OnFoot)
-        .insert_resource(Wanted { heat: 0.0 })
-        .insert_resource(Progress::new())
-        .add_systems(Startup, setup)
-        .add_systems(Update, enter_or_leave_car)
-        .add_systems(Update, walk.run_if(on_foot))
-        .add_systems(Update, drive.run_if(driving))
-        .add_systems(Update, seat_player_in_car.run_if(driving))
-        .add_systems(Update, (heat_system, spawn_cops, chase_cops, busted))
-        .add_systems(Update, tick_mission)
-        .add_systems(
+        .configure_sets(
             Update,
             (
-                apply_gravity,
-                collide,
-                spin_shards,
-                collect_shards,
-                camera::follow_camera,
-                update_hud,
-                reset,
-            ),
+                GameSet::Input,
+                GameSet::Ai,
+                GameSet::Rules,
+                GameSet::Movement,
+                GameSet::Physics,
+                GameSet::Camera,
+                GameSet::Ui,
+            )
+                .chain(),
         )
+        .add_plugins((
+            WorldPlugin,
+            PlayerPlugin,
+            CarPlugin,
+            CameraPlugin,
+            PolicePlugin,
+            PhysicsPlugin,
+            UiPlugin,
+        ))
+        .add_systems(Update, reset.in_set(GameSet::Rules))
         .run();
-}
-
-fn on_foot(mode: Res<Mode>) -> bool {
-    *mode == Mode::OnFoot
-}
-
-fn driving(mode: Res<Mode>) -> bool {
-    *mode == Mode::Driving
 }
 
 fn reset(

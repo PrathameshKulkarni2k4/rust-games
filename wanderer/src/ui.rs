@@ -6,7 +6,7 @@ use bevy::text::FontSize;
 use crate::car::Car;
 use crate::config::*;
 use crate::police::Wanted;
-use crate::Mode;
+use crate::shared::{GameSet, Mode};
 
 #[derive(PartialEq, Eq, Clone, Copy)]
 pub enum RunState {
@@ -95,5 +95,15 @@ pub fn hud_font(size: f32) -> TextFont {
     TextFont {
         font_size: FontSize::Px(size),
         ..default()
+    }
+}
+
+pub struct UiPlugin;
+
+impl Plugin for UiPlugin {
+    fn build(&self, app: &mut App) {
+        app.insert_resource(Progress::new())
+            .add_systems(Update, tick_mission.in_set(GameSet::Rules))
+            .add_systems(Update, update_hud.in_set(GameSet::Ui));
     }
 }

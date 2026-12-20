@@ -4,6 +4,7 @@ use bevy::prelude::*;
 
 use crate::config::LAMP_COST;
 use crate::game::{light_radius, Phase, Run};
+use crate::shared::GameSet;
 
 #[derive(Component)]
 pub struct Hud;
@@ -29,5 +30,13 @@ pub fn update_hud(run: Res<Run>, mut texts: Query<&mut Text, With<Hud>>) {
 
     for mut text in &mut texts {
         *text = Text::new(body.clone());
+    }
+}
+
+pub struct UiPlugin;
+
+impl Plugin for UiPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(Update, update_hud.in_set(GameSet::Ui));
     }
 }

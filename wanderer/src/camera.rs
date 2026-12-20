@@ -7,7 +7,7 @@ use bevy::prelude::*;
 use crate::car::Car;
 use crate::config::*;
 use crate::player::Player;
-use crate::Mode;
+use crate::shared::{GameSet, Mode};
 
 #[derive(Component)]
 pub struct ThirdPersonCamera;
@@ -51,4 +51,12 @@ pub fn follow_camera(
     let blend = (lag * time.delta_secs()).min(1.0);
     camera.translation = camera.translation.lerp(wanted, blend);
     camera.look_at(focus + Vec3::Y * 1.2, Vec3::Y);
+}
+
+pub struct CameraPlugin;
+
+impl Plugin for CameraPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(Update, follow_camera.in_set(GameSet::Camera));
+    }
 }

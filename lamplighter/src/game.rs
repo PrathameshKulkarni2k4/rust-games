@@ -6,6 +6,7 @@ use crate::config::*;
 use crate::map::{
     build, greedy_step, radius_for, recompute_light, shadow_next, Map, Tile,
 };
+use crate::shared::GameSet;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Phase {
@@ -210,4 +211,34 @@ pub fn restart(
 /// Shown in the HUD: how far your light reaches right now.
 pub fn light_radius(run: &Run) -> i32 {
     radius_for(run.oil)
+}
+
+pub struct GamePlugin;
+
+impl Plugin for GamePlugin {
+    fn build(&self, app: &mut App) {
+        app.insert_resource(ShadowClock(Timer::from_seconds(
+            SHADOW_INTERVAL,
+            TimerMode::Repeating,
+        )))
+        .add_systems(
+            Update,
+            (
+                handle_input.in_set(GameSet::Input),
+                shadow_step.in_set(GameSet::Ai),
+                check_end.in_set(GameSet::Rules),
+            )
+                .chain()
+                .run_if(is_playing),
+        )
+        .add_systems(Update, restart.run_if(is_over).in_set(GameSet::Rules));
+    }
+}
+
+pub fn is_playing(run: Res<Run>) -> bool {
+    run.phase == Phase::Playing
+}
+
+pub fn is_over(run: Res<Run>) -> bool {
+    run.phase != Phase::Playing
 }

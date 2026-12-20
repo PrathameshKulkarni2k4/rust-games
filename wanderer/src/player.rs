@@ -3,6 +3,7 @@
 use bevy::prelude::*;
 
 use crate::config::*;
+use crate::shared::{on_foot, GameSet};
 
 #[derive(Component)]
 pub struct Player {
@@ -76,5 +77,14 @@ pub fn apply_gravity(time: Res<Time>, mut players: Query<(&mut Transform, &mut P
         transform.translation.y = floor;
         player.velocity_y = 0.0;
         player.grounded = true;
+    }
+}
+
+pub struct PlayerPlugin;
+
+impl Plugin for PlayerPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(Update, walk.run_if(on_foot).in_set(GameSet::Movement))
+            .add_systems(Update, apply_gravity.in_set(GameSet::Movement));
     }
 }

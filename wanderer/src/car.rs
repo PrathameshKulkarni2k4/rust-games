@@ -6,7 +6,7 @@ use bevy::prelude::*;
 use crate::config::*;
 use crate::player::Player;
 use crate::ui::Progress;
-use crate::Mode;
+use crate::shared::{driving, GameSet, Mode};
 
 #[derive(Component)]
 pub struct Car {
@@ -119,5 +119,19 @@ pub fn enter_or_leave_car(
             player.translation = car_transform.translation + right * 2.4 + Vec3::Y * 0.6;
             progress.message = String::from("Out of the car.");
         }
+    }
+}
+
+pub struct CarPlugin;
+
+impl Plugin for CarPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            Update,
+            (drive, seat_player_in_car)
+                .run_if(driving)
+                .in_set(GameSet::Movement),
+        )
+        .add_systems(Update, enter_or_leave_car.in_set(GameSet::Input));
     }
 }

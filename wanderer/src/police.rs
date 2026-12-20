@@ -7,7 +7,7 @@ use crate::config::*;
 use crate::player::Player;
 use crate::ui::Progress;
 use crate::world::Art;
-use crate::Mode;
+use crate::shared::{GameSet, Mode};
 
 #[derive(Resource)]
 pub struct Wanted {
@@ -193,4 +193,21 @@ pub fn busted(
     }
     wanted.heat = 0.0;
     progress.message = String::from("Busted. The heat is off.");
+}
+
+pub struct PolicePlugin;
+
+impl Plugin for PolicePlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<Wanted>().add_systems(
+            Update,
+            (heat_system, spawn_cops, chase_cops, busted).in_set(GameSet::Ai),
+        );
+    }
+}
+
+impl Default for Wanted {
+    fn default() -> Self {
+        Wanted { heat: 0.0 }
+    }
 }
