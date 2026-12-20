@@ -75,7 +75,7 @@ pub fn engine_audio(
     let speed = cars.single().map(|car| car.speed.abs()).unwrap_or(0.0);
     let driving = *mode == Mode::Driving;
 
-    for (mut engine, sink) in &mut engines {
+    for (mut engine, mut sink) in &mut engines {
         if engine.last_muted != sfx.muted {
             sink.toggle_mute();
             engine.last_muted = sfx.muted;
