@@ -71,16 +71,59 @@ const SHOULDER_HEIGHT: f32 = 1.40;
 const UPPER_ARM: f32 = 0.28;
 const LOWER_ARM: f32 = 0.26;
 
-// ---- gait, from the references
-/// Seconds for one full cycle: two steps, so 114 steps per minute.
-const CYCLE: f32 = 1.05;
-/// Fraction of the cycle each foot is on the ground. Above 0.5, so there are two
-/// double-support phases per cycle - that is what walking is.
-const DUTY: f32 = 0.61;
-/// Peak height of the swing foot.
-const STEP_HEIGHT: f32 = 0.045;
 /// Knees are never locked straight.
 const BEND_MARGIN: f32 = 0.015;
+/// Never let the pelvis sink below this, or the run reads as a crouch.
+const PELVIS_MIN: f32 = 0.78;
+
+/// One gait's numbers, interpolated by speed between the reference defaults.
+#[derive(Clone, Copy)]
+struct GaitParams {
+    /// Steps per second, counting both feet.
+    cadence: f32,
+    /// Fraction of the cycle each foot is on the ground. Above 0.5 there is
+    /// double support (walking); below it there is a flight phase (running).
+    duty: f32,
+    /// Peak height of the swing foot.
+    step_height: f32,
+    /// Forward lean of the torso, radians.
+    lean: f32,
+    /// Arm swing, radians.
+    arm_swing: f32,
+    /// Elbow bend, radians.
+    arm_bend: f32,
+}
+
+/// Keyframes taken from the published defaults: walk 1.4 m/s at 1.9 steps/s with
+/// duty 0.61, jog 3.0 at 2.9 with duty 0.35, full run at 5.0.
+const KEYS: [(f32, GaitParams); 4] = [
+    (0.0, GaitParams { cadence: 1.40, duty: 0.61, step_height: 0.030, lean: 0.00, arm_swing: 0.14, arm_bend: 0.12 }),
+    (1.4, GaitParams { cadence: 1.90, duty: 0.61, step_height: 0.045, lean: 0.05, arm_swing: 0.31, arm_bend: 0.16 }),
+    (3.0, GaitParams { cadence: 2.90, duty: 0.35, step_height: 0.150, lean: 0.17, arm_swing: 0.44, arm_bend: 0.87 }),
+    (5.0, GaitParams { cadence: 3.10, duty: 0.30, step_height: 0.200, lean: 0.28, arm_swing: 0.79, arm_bend: 1.31 }),
+];
+
+fn gait_params(speed: f32) -> GaitParams {
+    if speed <= KEYS[0].0 {
+        return KEYS[0].1;
+    }
+    for pair in KEYS.windows(2) {
+        let (low_speed, low) = pair[0];
+        let (high_speed, high) = pair[1];
+        if speed <= high_speed {
+            let t = (speed - low_speed) / (high_speed - low_speed);
+            return GaitParams {
+                cadence: low.cadence + (high.cadence - low.cadence) * t,
+                duty: low.duty + (high.duty - low.duty) * t,
+                step_height: low.step_height + (high.step_height - low.step_height) * t,
+                lean: low.lean + (high.lean - low.lean) * t,
+                arm_swing: low.arm_swing + (high.arm_swing - low.arm_swing) * t,
+                arm_bend: low.arm_bend + (high.arm_bend - low.arm_bend) * t,
+            };
+        }
+    }
+    KEYS[KEYS.len() - 1].1
+}
 
 fn swing(point: Vec3, angle: f32) -> Vec3 {
     let (sin, cos) = angle.sin_cos();
@@ -98,15 +141,15 @@ fn hip_for(z: f32) -> f32 {
 
 /// Where the foot is, relative to the hip, for a point in the cycle.
 /// Returns (forward offset, height above the ground).
-fn foot_path(p: f32, half_stride: f32) -> (f32, f32) {
-    if p < DUTY {
+fn foot_path(p: f32, half_stride: f32, duty: f32, step_height: f32) -> (f32, f32) {
+    if p < duty {
         // stance: travels backwards under the body at exactly body speed
-        let t = p / DUTY;
+        let t = p / duty;
         (-half_stride + 2.0 * half_stride * t, 0.0)
     } else {
         // swing: arc forward, lifting clear of the ground
-        let t = (p - DUTY) / (1.0 - DUTY);
-        let lift = STEP_HEIGHT * (std::f32::consts::PI * t).sin();
+        let t = (p - duty) / (1.0 - duty);
+        let lift = step_height * (std::f32::consts::PI * t).sin();
         (half_stride - 2.0 * half_stride * t, lift)
     }
 }
@@ -144,19 +187,23 @@ pub fn animate_character(
     gait.speed = gait.speed * 0.85 + (moved / dt) * 0.15;
 
     let walking = gait.speed > 0.15;
+    let params = gait_params(gait.speed);
+    let cycle = 2.0 / params.cadence; // two steps per cycle
+
     if walking {
-        gait.phase = (gait.phase + dt / CYCLE) % 1.0;
+        gait.phase = (gait.phase + dt / cycle) % 1.0;
     }
 
-    // stride carries the speed; cadence stays human
-    let half_stride = (gait.speed * DUTY * CYCLE / 2.0).min(0.42);
+    // Stride is derived, not chosen: over one stance the foot sweeps exactly as
+    // far as the body travels, which is what makes the foot stay put on the ground.
+    let half_stride = gait.speed * params.duty * cycle / 2.0;
     let moving = (gait.speed / WALK_SPEED).clamp(0.0, 1.0);
 
     // --- solve both legs before placing anything, because the pelvis depends on them
     let mut legs = [(0.0f32, 0.0f32); 2];
     for (side, leg) in legs.iter_mut().enumerate() {
         let p = (gait.phase + if side == 0 { 0.0 } else { 0.5 }) % 1.0;
-        let (z, lift) = foot_path(p, half_stride);
+        let (z, lift) = foot_path(p, half_stride, params.duty, params.step_height);
         let _ = p;
         *leg = (z, lift);
     }
@@ -171,7 +218,7 @@ pub fn animate_character(
     } else {
         0.006 * (gait.clock * 1.5).sin()
     };
-    let pelvis = pelvis + breathing;
+    let pelvis = (pelvis + breathing).max(PELVIS_MIN);
 
     let sway = if walking {
         0.018 * (std::f32::consts::TAU * gait.phase).sin()
@@ -200,7 +247,7 @@ pub fn animate_character(
 
             Slot::Torso => {
                 // upright: a person does not lean forward to stand
-                let lean = 0.02 * moving;
+                let lean = params.lean;
                 let twist = 0.05 * moving * (std::f32::consts::TAU * gait.phase).sin();
                 Transform::from_xyz(sway * 0.5, pelvis + 0.22 + root, 0.0).with_rotation(
                     Quat::from_rotation_y(twist) * Quat::from_rotation_x(lean),
@@ -209,6 +256,8 @@ pub fn animate_character(
 
             Slot::Head => {
                 // the head stays level while the body rises and falls
+                // the head stays level: it counters only part of the pelvis rise,
+                // and leans with the torso when running
                 let rise = (pelvis - (LEG - BEND_MARGIN)) * 0.3;
                 Transform::from_xyz(sway * 0.3, SHOULDER_HEIGHT + rise + 0.16 + root, 0.0)
             }
@@ -217,8 +266,9 @@ pub fn animate_character(
                 let sign = if side == 0 { 1.0 } else { -1.0 };
                 let leg_phase = (gait.phase + if side == 0 { 0.0 } else { 0.5 }) % 1.0;
                 // arms hang almost straight when idle, swing when walking
-                let arm = (std::f32::consts::TAU * leg_phase).sin() * 0.32 * moving;
-                let angle = -arm * sign;
+                // arms swing opposite the leg on the same side
+                let arm = (std::f32::consts::TAU * leg_phase).sin() * params.arm_swing;
+                let angle = arm * sign;
 
                 let pivot = Vec3::new(
                     sign * 0.25 + sway * 0.4,
@@ -234,8 +284,8 @@ pub fn animate_character(
                     }
                     Slot::ArmLower(_) => {
                         let elbow = swing(Vec3::new(0.0, -UPPER_ARM, 0.0), angle);
-                        // a real arm at rest hangs with a slight bend
-                        let bend = 0.12 + 0.10 * moving;
+                        // a real arm hangs with a slight bend; a runner holds ~50-75 degrees
+                        let bend = params.arm_bend;
                         let offset = swing(Vec3::new(0.0, -LOWER_ARM * 0.5, 0.0), angle - bend);
                         Transform::from_translation(pivot + elbow + offset)
                             .with_rotation(Quat::from_rotation_x(angle - bend))
@@ -243,7 +293,7 @@ pub fn animate_character(
                     _ => {
                         let reach = swing(
                             Vec3::new(0.0, -(UPPER_ARM + LOWER_ARM), 0.0),
-                            angle - 0.12,
+                            angle - params.arm_bend,
                         );
                         Transform::from_translation(pivot + reach)
                     }

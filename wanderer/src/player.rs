@@ -48,7 +48,12 @@ pub fn walk(
         dir = dir.normalize();
     }
 
-    let step = dir * WALK_SPEED * time.delta_secs();
+    let speed = if keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight) {
+        RUN_SPEED
+    } else {
+        WALK_SPEED
+    };
+    let step = dir * speed * time.delta_secs();
     transform.translation.x += step.x;
     transform.translation.z += step.z;
 
