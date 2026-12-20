@@ -3,5 +3,10 @@ name = "wanderer"
 version = "0.1.0"
 edition = "2021"
 
+[features]
+# Loads a real rigged glTF character from assets/models/character.glb instead of
+# the primitive figure. Off by default so the default build never depends on it.
+gltf-model = []
+
 [dependencies]
 bevy = "0.20.1"

@@ -36,6 +36,8 @@ mod crowd;
 mod effects;
 mod feedback;
 mod minimap;
+#[cfg(feature = "gltf-model")]
+mod model;
 mod physics;
 mod perf;
 mod player;
@@ -60,6 +62,8 @@ use config::FIXED_HZ;
 use effects::EffectsPlugin;
 use feedback::FeedbackPlugin;
 use minimap::MinimapPlugin;
+#[cfg(feature = "gltf-model")]
+use model::ModelPlugin;
 use physics::PhysicsPlugin;
 use perf::PerfPlugin;
 use player::PlayerPlugin;
@@ -73,8 +77,9 @@ use ui::UiPlugin;
 use world::WorldPlugin;
 
 fn main() {
-    App::new()
-        .add_plugins(DefaultPlugins.set(WindowPlugin {
+    let mut app = App::new();
+
+    app.add_plugins(DefaultPlugins.set(WindowPlugin {
             primary_window: Some(Window {
                 title: "WANDERER".into(),
                 resolution: (1280u32, 720u32).into(),
@@ -123,6 +128,12 @@ fn main() {
             RigPlugin,
             PerfPlugin,
             CharacterPlugin,
-        ))
-        .run();
+        ));
+
+    // The model is optional: with the feature on and the file present, a real
+    // rigged glTF character replaces the primitive figure.
+    #[cfg(feature = "gltf-model")]
+    app.add_plugins(ModelPlugin);
+
+    app.run();
 }

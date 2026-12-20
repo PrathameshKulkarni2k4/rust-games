@@ -765,7 +765,9 @@ pub fn setup(
         Player::default(),
     ));
 
-    spawn_character(&mut commands, &mut meshes, &mut materials, PLAYER_START);
+    if !crate::character::using_gltf_model() {
+        spawn_character(&mut commands, &mut meshes, &mut materials, PLAYER_START);
+    }
 
     // ---- the sun. sky.rs moves and dims it through the day.
     commands.spawn((

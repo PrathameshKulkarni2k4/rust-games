@@ -453,6 +453,19 @@ pub fn animate_character(
     }
 }
 
+/// True when a real glTF model will be used instead of the primitive figure, so
+/// the primitives are not spawned on top of it.
+pub fn using_gltf_model() -> bool {
+    #[cfg(feature = "gltf-model")]
+    {
+        crate::model::model_available()
+    }
+    #[cfg(not(feature = "gltf-model"))]
+    {
+        false
+    }
+}
+
 pub struct CharacterPlugin;
 
 impl Plugin for CharacterPlugin {
