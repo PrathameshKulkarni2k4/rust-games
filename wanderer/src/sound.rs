@@ -70,7 +70,7 @@ pub fn engine_audio(
     sfx: Res<Sfx>,
     mode: Res<Mode>,
     cars: Query<&Car>,
-    mut engines: Query<(&mut EngineLoop, &AudioSink)>,
+    mut engines: Query<(&mut EngineLoop, &mut AudioSink)>,
 ) {
     let speed = cars.single().map(|car| car.speed.abs()).unwrap_or(0.0);
     let driving = *mode == Mode::Driving;

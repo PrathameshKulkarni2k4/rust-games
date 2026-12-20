@@ -355,10 +355,6 @@ pub fn is_playing(run: Res<Run>) -> bool {
     run.phase == Phase::Playing
 }
 
-pub fn is_over(run: Res<Run>) -> bool {
-    matches!(run.phase, Phase::Dead | Phase::Won)
-}
-
 /// Shown in the HUD: how far your light reaches right now.
 pub fn light_radius(run: &Run) -> i32 {
     radius_for(run.oil)
