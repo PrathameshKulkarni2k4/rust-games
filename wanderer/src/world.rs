@@ -276,7 +276,7 @@ fn spawn_character(
     });
 
     let hip_mesh = meshes.add(Cuboid::new(0.32, 0.18, 0.20));
-    let torso_mesh = meshes.add(Cuboid::new(0.44, 0.56, 0.24));
+    let torso_mesh = meshes.add(Cuboid::new(0.36, 0.48, 0.21));
     let head_mesh = meshes.add(Sphere::new(0.115));
     // Capsule3d::new takes the CYLINDER length, so the total is length + 2*radius.
     // These are sized so the whole capsule equals the segment the IK solves for;
@@ -289,9 +289,9 @@ fn spawn_character(
     let palm_mesh = meshes.add(Cuboid::new(0.068, 0.10, 0.034));
     let thumb_mesh = meshes.add(Cuboid::new(0.026, 0.052, 0.026));
     let elbow_mesh = meshes.add(Sphere::new(0.056));
-    let knee_mesh = meshes.add(Sphere::new(0.068));
-    let thigh_mesh = meshes.add(Capsule3d::new(0.072, 0.49 - 2.0 * 0.072));
-    let shin_mesh = meshes.add(Capsule3d::new(0.058, 0.46 - 2.0 * 0.058));
+    let knee_mesh = meshes.add(Sphere::new(0.076));
+    let thigh_mesh = meshes.add(Capsule3d::new(0.075, 0.49 - 2.0 * 0.075));
+    let shin_mesh = meshes.add(Capsule3d::new(0.062, 0.46 - 2.0 * 0.062));
     let foot_mesh = meshes.add(Cuboid::new(0.10, 0.06, 0.26));
 
     let mut spawn = |slot: crate::character::Slot,

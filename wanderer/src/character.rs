@@ -292,9 +292,9 @@ pub fn animate_character(
     let lean_rotation = Quat::from_rotation_x(params.lean);
     // the whole spine shifts with the pelvis, or the torso shears off the hips
     let spine = Vec3::new(sway, pelvis + root, 0.0);
-    let torso_centre = spine + lean_rotation * Vec3::new(0.0, 0.22, 0.0);
-    let shoulder_centre = spine + lean_rotation * Vec3::new(0.0, 0.48, 0.0);
-    let head_centre = spine + lean_rotation * Vec3::new(0.0, 0.62, 0.0);
+    let torso_centre = spine + lean_rotation * Vec3::new(0.0, 0.24, 0.0);
+    let shoulder_centre = spine + lean_rotation * Vec3::new(0.0, 0.46, 0.0);
+    let head_centre = spine + lean_rotation * Vec3::new(0.0, 0.60, 0.0);
 
     let yaw = player.rotation.to_euler(EulerRot::YXZ).0;
     let body = Quat::from_rotation_y(yaw);
@@ -321,7 +321,7 @@ pub fn animate_character(
             }
 
             Slot::Neck => Transform::from_translation(
-                spine + lean_rotation * Vec3::new(0.0, 0.50, 0.0),
+                spine + lean_rotation * Vec3::new(0.0, 0.475, 0.0),
             )
             .with_rotation(lean_rotation),
 
