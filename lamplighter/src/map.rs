@@ -154,16 +154,24 @@ pub fn build(seed: u64, depth: u32) -> (Map, Run) {
         run.jars_taken.push(false);
         run.jar_value.push(VAULT_OIL);
         run.has_vault = true;
+
+        // the vault is guarded
+        run.shadows.push(Shadow {
+            pos: centre(&rooms[room]),
+            kind: ShadowKind::Hunter,
+            hp: ShadowKind::Hunter.hp(),
+        });
     }
 
     // one shadow at depth 0, more as you go deeper, and the mix cycles
     let count = (1 + depth as usize).min(MAX_SHADOWS);
     for slot in 0..count {
         let room = order[slot.min(order.len() - 1)];
-        let kind = match (depth as usize + slot) % 3 {
+        let kind = match (depth as usize + slot) % 4 {
             0 => ShadowKind::Stalker,
             1 => ShadowKind::Brute,
-            _ => ShadowKind::Swarm,
+            2 => ShadowKind::Swarm,
+            _ => ShadowKind::Hunter,
         };
         run.shadows.push(Shadow {
             pos: centre(&rooms[room]),

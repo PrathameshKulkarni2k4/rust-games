@@ -4,7 +4,7 @@
 //! A one-shot is one line: spawn an `AudioPlayer` with `PlaybackSettings::DESPAWN`
 //! so the entity cleans itself up when the clip finishes.
 
-use bevy::audio::{AudioSource, PlaybackSettings};
+use bevy::audio::{AudioSink, AudioSource, PlaybackSettings};
 use bevy::prelude::*;
 
 #[derive(Resource)]
@@ -16,12 +16,18 @@ pub struct Sfx {
     pub muted: bool,
 }
 
+/// The looping cellar drone.
+#[derive(Component)]
+pub struct DroneLoop {
+    last_muted: bool,
+}
+
 pub struct SoundPlugin;
 
 impl Plugin for SoundPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, load)
-            .add_systems(Update, toggle_mute);
+        app.add_systems(Startup, (load, spawn_drone))
+            .add_systems(Update, (toggle_mute, drone_mute));
     }
 }
 
@@ -33,6 +39,24 @@ fn load(mut commands: Commands, assets: Res<AssetServer>) {
         win: assets.load("sounds/win.ogg"),
         muted: false,
     });
+}
+
+fn spawn_drone(mut commands: Commands, assets: Res<AssetServer>) {
+    commands.spawn((
+        AudioPlayer::new(assets.load("sounds/drone.ogg")),
+        PlaybackSettings::LOOP,
+        DroneLoop { last_muted: false },
+    ));
+}
+
+/// The drone follows the mute toggle, the same way the engine does in wanderer.
+pub fn drone_mute(sfx: Res<Sfx>, mut drones: Query<(&mut DroneLoop, &mut AudioSink)>) {
+    for (mut drone, mut sink) in &mut drones {
+        if drone.last_muted != sfx.muted {
+            sink.toggle_mute();
+            drone.last_muted = sfx.muted;
+        }
+    }
 }
 
 /// Fire and forget, unless the player has muted the game. The entity despawns

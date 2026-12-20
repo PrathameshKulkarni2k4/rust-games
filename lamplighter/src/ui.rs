@@ -24,10 +24,14 @@ pub fn update_hud(run: Res<Run>, best: Res<Best>, mut texts: Query<&mut Text, Wi
              Take the relic. Reach the stairs. Keep enough oil to get out.\n\n\
              WASD / arrows   step\n\
              E               plant a lamp ({LAMP_COST} oil, permanent light)\n\
-             ESC             pause\n             M               mute / unmute\n\n\
+             Q               plant a wide lamp ({} oil, radius 5)\n\
+             ESC             pause\n             M               mute / unmute\n\
+             1 / 2 / 3       difficulty: {}\n\n\
              {record}\n\n\
              PRESS SPACE TO DESCEND",
-            env!("CARGO_PKG_VERSION")
+            env!("CARGO_PKG_VERSION"),
+            crate::config::WIDE_LAMP_COST,
+            ["easy", "normal", "hard"][run.difficulty.min(2)]
         ),
         Phase::Playing => format!(
             "v{}   depth {}   oil {}   light {}   lamps {}   relic {}   cellar {}\n\

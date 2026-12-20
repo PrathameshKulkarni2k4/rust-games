@@ -17,6 +17,9 @@ pub const RELIC_STEP_COST: i32 = 2;
 
 pub const SHADOW_INTERVAL: f32 = 0.30;
 pub const SHADOW_HP: i32 = 3;
+pub const HUNTER_HP: i32 = 2;
+/// Starting oil for easy / normal / hard, chosen on the title screen.
+pub const DIFFICULTY_OIL: [i32; 3] = [100, 80, 60];
 
 pub const ROOM_COUNT: i32 = 9;
 pub const MAX_JARS: usize = 5;

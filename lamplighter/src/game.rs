@@ -5,6 +5,7 @@ use bevy::prelude::*;
 
 use crate::config::*;
 use crate::map::{build, greedy_step, radius_for, recompute_light, shadow_next, Map, Tile};
+use crate::feedback::{hit, Feedback};
 use crate::save::{store, Best};
 use crate::shared::GameSet;
 use crate::sound::{play, Sfx};
@@ -27,6 +28,8 @@ pub enum ShadowKind {
     Brute,
     /// One touch of light destroys it, but it moves every turn.
     Swarm,
+    /// Ignores you while a lamp is nearby: it goes for your light first.
+    Hunter,
 }
 
 impl ShadowKind {
@@ -35,6 +38,7 @@ impl ShadowKind {
             ShadowKind::Stalker => SHADOW_HP,
             ShadowKind::Brute => SHADOW_HP * 2,
             ShadowKind::Swarm => 1,
+            ShadowKind::Hunter => HUNTER_HP,
         }
     }
 
@@ -43,6 +47,7 @@ impl ShadowKind {
             ShadowKind::Stalker => "stalker",
             ShadowKind::Brute => "brute",
             ShadowKind::Swarm => "swarm",
+            ShadowKind::Hunter => "hunter",
         }
     }
 }
@@ -79,6 +84,7 @@ pub struct Run {
     pub steps: u32,
     pub depth: u32,
     pub tick: u32,
+    pub difficulty: usize,
 }
 
 impl Run {
@@ -100,8 +106,17 @@ impl Run {
             steps: 0,
             depth,
             tick: 0,
+            difficulty: 1,
         }
     }
+}
+
+/// The closest lamp to a point, if any. A hunter walks toward this.
+pub fn nearest_lamp(from: IVec2, lamps: &[Lamp]) -> Option<IVec2> {
+    lamps
+        .iter()
+        .map(|lamp| lamp.pos)
+        .min_by_key(|position| (*position - from).abs().element_sum())
 }
 
 #[derive(Resource)]
@@ -230,6 +245,7 @@ pub fn handle_input(
 pub fn shadow_step(
     mut commands: Commands,
     sfx: Res<Sfx>,
+    mut feedback: ResMut<Feedback>,
     time: Res<Time>,
     mut clock: ResMut<ShadowClock>,
     mut run: ResMut<Run>,
@@ -264,14 +280,31 @@ pub fn shadow_step(
             }
             if smashed {
                 play(&mut commands, &sfx, &sfx.lamp);
+                hit(&mut feedback, 0.4, 0.22);
                 run.message = String::from("A brute smashes a lamp. That light is gone.");
                 recompute_light(&mut map, &run);
                 continue;
             }
         }
 
-        let next = shadow_next(&map, shadow.pos, player)
-            .or_else(|| greedy_step(&map, shadow.pos, player));
+        // a hunter goes for your light before it comes for you
+        let mut target = player;
+        if shadow.kind == ShadowKind::Hunter {
+            if let Some(lamp) = nearest_lamp(shadow.pos, &run.lamps) {
+                if (lamp - shadow.pos).abs().element_sum() == 1 {
+                    run.lamps.retain(|planted| planted.pos != lamp);
+                    play(&mut commands, &sfx, &sfx.lamp);
+                    hit(&mut feedback, 0.4, 0.22);
+                    run.message = String::from("A hunter snuffs out a lamp.");
+                    recompute_light(&mut map, &run);
+                    continue;
+                }
+                target = lamp;
+            }
+        }
+
+        let next = shadow_next(&map, shadow.pos, target)
+            .or_else(|| greedy_step(&map, shadow.pos, target));
         let Some(step) = next else {
             continue;
         };
@@ -290,6 +323,7 @@ pub fn shadow_step(
         if shadow.pos == player {
             run.phase = Phase::Dead;
             play(&mut commands, &sfx, &sfx.death);
+            hit(&mut feedback, 0.85, 0.5);
             run.message = String::from("It reaches you in the dark.");
         }
 
@@ -310,13 +344,26 @@ pub fn check_end(mut commands: Commands, sfx: Res<Sfx>, mut run: ResMut<Run>) {
 /// in every phase, which is why it owns the transitions.
 pub fn menu_input(
     keys: Res<ButtonInput<KeyCode>>,
+    mut feedback: ResMut<Feedback>,
     mut map: ResMut<Map>,
     mut run: ResMut<Run>,
     mut clock: ResMut<ShadowClock>,
 ) {
     match run.phase {
         Phase::Title => {
+            // pick a difficulty before descending
+            if keys.just_pressed(KeyCode::Digit1) {
+                run.difficulty = 0;
+            }
+            if keys.just_pressed(KeyCode::Digit2) {
+                run.difficulty = 1;
+            }
+            if keys.just_pressed(KeyCode::Digit3) {
+                run.difficulty = 2;
+            }
+
             if keys.just_pressed(KeyCode::Space) || keys.just_pressed(KeyCode::Enter) {
+                run.oil = DIFFICULTY_OIL[run.difficulty.min(2)];
                 run.phase = Phase::Playing;
                 run.message =
                     String::from("Take the relic. Reach the stairs. Keep your oil.");
@@ -379,5 +426,43 @@ impl Plugin for GamePlugin {
                 .chain()
                 .run_if(is_playing),
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_hunter_picks_the_nearest_lamp() {
+        let lamps = vec![
+            Lamp {
+                pos: IVec2::new(10, 0),
+                radius: 3,
+            },
+            Lamp {
+                pos: IVec2::new(2, 1),
+                radius: 5,
+            },
+        ];
+
+        assert_eq!(nearest_lamp(IVec2::ZERO, &lamps), Some(IVec2::new(2, 1)));
+        assert_eq!(nearest_lamp(IVec2::ZERO, &[]), None);
+    }
+
+    #[test]
+    fn light_radius_shrinks_with_oil() {
+        assert_eq!(crate::map::radius_for(80), 3);
+        assert_eq!(crate::map::radius_for(41), 3);
+        assert_eq!(crate::map::radius_for(40), 2);
+        assert_eq!(crate::map::radius_for(21), 2);
+        assert_eq!(crate::map::radius_for(20), 1);
+        assert_eq!(crate::map::radius_for(0), 1);
+    }
+
+    #[test]
+    fn difficulty_runs_from_generous_to_cruel() {
+        assert!(crate::config::DIFFICULTY_OIL[0] > crate::config::DIFFICULTY_OIL[1]);
+        assert!(crate::config::DIFFICULTY_OIL[1] > crate::config::DIFFICULTY_OIL[2]);
     }
 }

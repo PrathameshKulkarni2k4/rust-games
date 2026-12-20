@@ -19,6 +19,7 @@
 //! Run:  cargo run -p lamplighter
 
 mod config;
+mod feedback;
 mod game;
 mod map;
 mod render;
@@ -30,6 +31,7 @@ mod ui;
 use bevy::prelude::*;
 
 use config::*;
+use feedback::FeedbackPlugin;
 use game::GamePlugin;
 use map::build;
 use render::RenderPlugin;
@@ -64,6 +66,6 @@ fn main() {
             )
                 .chain(),
         )
-        .add_plugins((GamePlugin, RenderPlugin, UiPlugin, SoundPlugin))
+        .add_plugins((GamePlugin, RenderPlugin, UiPlugin, SoundPlugin, FeedbackPlugin))
         .run();
 }

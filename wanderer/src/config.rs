@@ -59,6 +59,8 @@ pub const BUST_PENALTY: f32 = 15.0;
 // ---- minimap
 pub const MINIMAP_SIZE: f32 = 160.0;
 pub const MINIMAP_MARGIN: f32 = 14.0;
+/// How much of the world the minimap shows, in world units, centred on you.
+pub const MINIMAP_VIEW: f32 = 150.0;
 /// The world spans roughly -95..95 on both axes.
 pub const WORLD_EXTENT: f32 = 95.0;
 pub const MAX_COPS: usize = 3;

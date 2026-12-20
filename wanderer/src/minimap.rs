@@ -7,7 +7,9 @@
 
 use bevy::prelude::*;
 
+use crate::car::Car;
 use crate::config::*;
+use crate::shared::Mode;
 use crate::player::Player;
 use crate::police::Cop;
 use crate::session::Session;
@@ -77,18 +79,31 @@ fn spawn_dot(
     ));
 }
 
-/// World coordinates to minimap pixels. The city spans about -95..95, so this is
-/// a straight linear squeeze with the origin in the middle.
-fn to_map(position: Vec3) -> (f32, f32) {
-    let span = WORLD_EXTENT * 2.0;
-    let x = (position.x + WORLD_EXTENT) / span * MINIMAP_SIZE - DOT * 0.5;
-    let y = (position.z + WORLD_EXTENT) / span * MINIMAP_SIZE - DOT * 0.5;
+/// Offset from the player, in world units, to a point in the panel.
+///
+/// The map is centred on you and rotates with your heading, so "up" on the panel
+/// is always the way you are facing. A fixed north-up map is unreadable at speed.
+fn to_map(offset: Vec2) -> (f32, f32) {
+    let half_span = MINIMAP_VIEW / 2.0;
+    let x = (offset.x / (half_span * 2.0) + 0.5) * MINIMAP_SIZE - DOT * 0.5;
+    let y = (offset.y / (half_span * 2.0) + 0.5) * MINIMAP_SIZE - DOT * 0.5;
     (x.clamp(0.0, MINIMAP_SIZE - DOT), y.clamp(0.0, MINIMAP_SIZE - DOT))
+}
+
+/// Rotate a world offset by the heading, so forward becomes up.
+fn rotate(offset: Vec2, heading: f32) -> Vec2 {
+    let (sin, cos) = heading.sin_cos();
+    Vec2::new(
+        offset.x * cos - offset.y * sin,
+        offset.x * sin + offset.y * cos,
+    )
 }
 
 pub fn update_minimap(
     session: Res<Session>,
     progress: Res<Progress>,
+    mode: Res<Mode>,
+    cars: Query<&Car>,
     players: Query<&Transform, (With<Player>, Without<Cop>)>,
     cops: Query<&Transform, (With<Cop>, Without<Player>)>,
     // Without<MinimapDot> is what proves this query and the dot query below
@@ -103,6 +118,13 @@ pub fn update_minimap(
     );
 
     let player_position = players.single().ok().map(|transform| transform.translation);
+
+    // on foot the map is north-up; driving, it turns with the car
+    let heading = match *mode {
+        Mode::Driving => cars.single().map(|car| car.heading).unwrap_or(0.0),
+        Mode::OnFoot => 0.0,
+    };
+
     let cop_positions: Vec<Vec3> = cops.iter().map(|transform| transform.translation).collect();
 
     for (dot, mut node, mut visibility) in &mut dots {
@@ -126,14 +148,15 @@ pub fn update_minimap(
             DotKind::Cop => cop_positions.get(dot.slot).copied(),
         };
 
-        match position {
-            Some(position) => {
-                let (x, y) = to_map(position);
+        match (position, player_position) {
+            (Some(position), Some(origin)) => {
+                let offset = Vec2::new(position.x - origin.x, position.z - origin.z);
+                let (x, y) = to_map(rotate(offset, heading));
                 node.left = px(x);
                 node.top = px(y);
                 *visibility = Visibility::Visible;
             }
-            None => *visibility = Visibility::Hidden,
+            _ => *visibility = Visibility::Hidden,
         }
     }
 }

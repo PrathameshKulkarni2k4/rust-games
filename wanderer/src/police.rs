@@ -271,3 +271,42 @@ impl Default for Wanted {
         Wanted { heat: 0.0 }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_waypoint_is_always_an_intersection() {
+        let from = Vec3::new(16.0, 1.0, 16.0);
+        let to = Vec3::new(-70.0, 1.0, -70.0);
+        let step = next_waypoint(from, to);
+
+        assert!(crate::config::ROAD_LINES
+            .iter()
+            .any(|line| (step.x - *line).abs() < 0.01));
+        assert!(crate::config::ROAD_LINES
+            .iter()
+            .any(|line| (step.z - *line).abs() < 0.01));
+    }
+
+    #[test]
+    fn a_waypoint_moves_closer_to_the_target() {
+        let from = Vec3::new(15.5, 1.0, 15.5);
+        let to = Vec3::new(77.0, 1.0, 77.0);
+        let step = next_waypoint(from, to);
+
+        assert!(
+            step.distance(to) < from.distance(to),
+            "the patrol would be driving away from the player"
+        );
+    }
+
+    #[test]
+    fn the_same_intersection_means_drive_straight_at_them() {
+        let from = Vec3::new(15.5, 1.0, 15.5);
+        let to = Vec3::new(18.0, 1.0, 18.0);
+
+        assert_eq!(next_waypoint(from, to), to);
+    }
+}
