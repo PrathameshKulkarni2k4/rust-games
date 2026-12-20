@@ -91,7 +91,9 @@ pub fn update_minimap(
     progress: Res<Progress>,
     players: Query<&Transform, (With<Player>, Without<Cop>)>,
     cops: Query<&Transform, (With<Cop>, Without<Player>)>,
-    shards: Query<(&Shard, &Visibility), Without<Player>>,
+    // Without<MinimapDot> is what proves this query and the dot query below
+    // touch different entities: both use Visibility, one to read and one to write.
+    shards: Query<(&Shard, &Visibility), (Without<Player>, Without<MinimapDot>)>,
     mut dots: Query<(&MinimapDot, &mut Node, &mut Visibility)>,
 ) {
     // hide the whole thing on the title card and the end cards
