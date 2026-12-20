@@ -5,6 +5,12 @@ on:
   pull_request:
   workflow_dispatch:
 
+# One run per branch. A new push cancels the run still going, which is what
+# stops a queue of stale commits from each burning 30 minutes of runner time.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
     name: test (${{ matrix.os }})
