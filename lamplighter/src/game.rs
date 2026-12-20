@@ -7,6 +7,7 @@ use crate::map::{
     build, greedy_step, radius_for, recompute_light, shadow_next, Map, Tile,
 };
 use crate::shared::GameSet;
+use crate::sound::{play, Sfx};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Phase {
@@ -56,6 +57,8 @@ impl Run {
 pub struct ShadowClock(pub Timer);
 
 pub fn handle_input(
+    mut commands: Commands,
+    sfx: Res<Sfx>,
     keys: Res<ButtonInput<KeyCode>>,
     mut run: ResMut<Run>,
     mut map: ResMut<Map>,
@@ -71,6 +74,7 @@ pub fn handle_input(
         } else {
             run.oil -= LAMP_COST;
             run.lamps.push(here);
+            play(&mut commands, &sfx.lamp);
             run.message = String::from("You plant a lamp. This ground is yours.");
             recompute_light(&mut map, &run);
         }
@@ -102,6 +106,7 @@ pub fn handle_input(
 
     run.player = target;
     run.steps += 1;
+    play(&mut commands, &sfx.step);
     run.oil -= if run.relic { RELIC_STEP_COST } else { 1 };
 
     // ---- pickups
@@ -114,6 +119,7 @@ pub fn handle_input(
         if !run.jars_taken[index] && run.jars[index] == target {
             run.jars_taken[index] = true;
             run.oil += OIL_PER_JAR;
+            play(&mut commands, &sfx.jar);
             run.message = format!("You find a jar of oil. +{OIL_PER_JAR}.");
         }
     }
@@ -121,6 +127,7 @@ pub fn handle_input(
     if map.at(target) == Tile::Stairs {
         if run.relic {
             run.phase = Phase::Won;
+            play(&mut commands, &sfx.win);
             run.message = String::from("You climb out with the relic.");
         } else {
             run.message = String::from("The stairs are sealed without the relic.");
@@ -131,6 +138,8 @@ pub fn handle_input(
 }
 
 pub fn shadow_step(
+    mut commands: Commands,
+    sfx: Res<Sfx>,
     time: Res<Time>,
     mut clock: ResMut<ShadowClock>,
     mut run: ResMut<Run>,
@@ -178,14 +187,16 @@ pub fn shadow_step(
 
     if run.shadow == run.player {
         run.phase = Phase::Dead;
+        play(&mut commands, &sfx.death);
         run.message = String::from("It reaches you in the dark.");
     }
 }
 
-pub fn check_end(mut run: ResMut<Run>) {
+pub fn check_end(mut commands: Commands, sfx: Res<Sfx>, mut run: ResMut<Run>) {
     if run.phase == Phase::Playing && run.oil <= 0 {
         run.oil = 0;
         run.phase = Phase::Dead;
+        play(&mut commands, &sfx.death);
         run.message = String::from("The lamp gutters out.");
     }
 }

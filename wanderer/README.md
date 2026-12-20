@@ -44,6 +44,19 @@ they line up on an x-axis road, run down it, then turn onto a z-axis road, and
 only aim directly at you once they're within 14 units. That's what stops them
 piling into the same building corner every time.
 
+## Sound
+
+Four clips, generated as OGG in `assets/sounds/` — no external sourcing, no
+licensing questions: a pickup chime, an engine start, a siren when a patrol
+spawns, and a buzzer when you're busted. One line per sound:
+
+```rust
+commands.spawn((AudioPlayer::new(clip.clone()), PlaybackSettings::DESPAWN));
+```
+
+`DESPAWN` is the important half: the entity deletes itself when the clip ends,
+so a hundred pickups don't leave a hundred dead audio entities behind.
+
 ## Controls
 
 | Key | Action |

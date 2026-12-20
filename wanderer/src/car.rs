@@ -7,6 +7,7 @@ use crate::config::*;
 use crate::player::Player;
 use crate::ui::Progress;
 use crate::shared::{driving, GameSet, Mode};
+use crate::sound::{play, Sfx};
 
 #[derive(Component)]
 pub struct Car {
@@ -84,6 +85,8 @@ pub fn seat_player_in_car(
 }
 
 pub fn enter_or_leave_car(
+    mut commands: Commands,
+    sfx: Res<Sfx>,
     keys: Res<ButtonInput<KeyCode>>,
     mut mode: ResMut<Mode>,
     mut progress: ResMut<Progress>,
@@ -106,6 +109,7 @@ pub fn enter_or_leave_car(
             if player.translation.distance(car_transform.translation) <= ENTER_RADIUS {
                 *mode = Mode::Driving;
                 *player_visible = Visibility::Hidden;
+                play(&mut commands, &sfx.enter);
                 player.translation = car_transform.translation;
                 progress.message = String::from("Engine on. W to go, A and D to steer.");
             }

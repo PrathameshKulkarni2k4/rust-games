@@ -8,6 +8,7 @@ use crate::player::Player;
 use crate::ui::Progress;
 use crate::world::Art;
 use crate::shared::{GameSet, Mode};
+use crate::sound::{play, Sfx};
 
 #[derive(Resource)]
 pub struct Wanted {
@@ -52,6 +53,7 @@ pub fn heat_system(
 
 pub fn spawn_cops(
     mut commands: Commands,
+    sfx: Res<Sfx>,
     art: Res<Art>,
     wanted: Res<Wanted>,
     players: Query<&Transform, (With<Player>, Without<Cop>)>,
@@ -86,6 +88,7 @@ pub fn spawn_cops(
             speed: 0.0,
         },
     ));
+    play(&mut commands, &sfx.siren);
 }
 
 /// Turn toward the target, then drive. Steering is rate-limited, which is what
@@ -164,6 +167,7 @@ pub fn snap_to_road(value: f32) -> f32 {
 
 pub fn busted(
     mut commands: Commands,
+    sfx: Res<Sfx>,
     mut wanted: ResMut<Wanted>,
     mut progress: ResMut<Progress>,
     players: Query<&Transform, (With<Player>, Without<Cop>)>,
@@ -191,6 +195,7 @@ pub fn busted(
     for (entity, _) in &cops {
         commands.entity(entity).despawn();
     }
+    play(&mut commands, &sfx.busted);
     wanted.heat = 0.0;
     progress.message = String::from("Busted. The heat is off.");
 }

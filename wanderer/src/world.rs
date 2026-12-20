@@ -7,6 +7,7 @@ use crate::car::Car;
 use crate::config::*;
 use crate::player::Player;
 use crate::shared::GameSet;
+use crate::sound::{play, Sfx};
 use crate::ui::{Hud, Progress};
 
 #[derive(Component)]
@@ -225,6 +226,8 @@ pub fn spin_shards(time: Res<Time>, mut shards: Query<&mut Transform, With<Shard
 }
 
 pub fn collect_shards(
+    mut commands: Commands,
+    sfx: Res<Sfx>,
     mut progress: ResMut<Progress>,
     players: Query<&Transform, With<Player>>,
     mut shards: Query<(&Transform, &mut Visibility), (With<Shard>, Without<Player>)>,
@@ -239,6 +242,7 @@ pub fn collect_shards(
         }
         if player.translation.distance(transform.translation) < PICKUP_RADIUS {
             *visibility = Visibility::Hidden;
+            play(&mut commands, &sfx.pickup);
             progress.collected += 1;
             progress.message = if progress.collected >= progress.total {
                 progress.state = crate::ui::RunState::Won;

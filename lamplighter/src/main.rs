@@ -21,6 +21,7 @@ mod game;
 mod map;
 mod render;
 mod shared;
+mod sound;
 mod ui;
 
 use bevy::prelude::*;
@@ -30,6 +31,7 @@ use game::GamePlugin;
 use map::build;
 use render::RenderPlugin;
 use shared::GameSet;
+use sound::SoundPlugin;
 use ui::UiPlugin;
 
 fn main() {
@@ -57,6 +59,6 @@ fn main() {
             )
                 .chain(),
         )
-        .add_plugins((GamePlugin, RenderPlugin, UiPlugin))
+        .add_plugins((GamePlugin, RenderPlugin, UiPlugin, SoundPlugin))
         .run();
 }

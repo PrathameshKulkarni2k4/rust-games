@@ -28,6 +28,13 @@ The P0 slice proved the loop. P1 makes it a game:
 Still missing: multiple shadow types, a vault floor, unlockable lamp types, sound,
 menus. See `docs/LAMPLIGHTER_PLAN.md`.
 
+## Sound
+
+Five generated OGG clips in `assets/sounds/`: a footstep tick, a warm bell when
+you plant a lamp, a liquid blip for oil, a low fall for death, and an arpeggio
+when you escape. The step is 50 ms — short enough to fire on every move without
+becoming noise.
+
 ## Controls
 
 | Key | Action |

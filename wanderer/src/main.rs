@@ -28,6 +28,7 @@ mod physics;
 mod player;
 mod police;
 mod shared;
+mod sound;
 mod ui;
 mod world;
 
@@ -40,6 +41,7 @@ use physics::PhysicsPlugin;
 use player::{Player, PlayerPlugin};
 use police::{Cop, PolicePlugin, Wanted};
 use shared::{GameSet, Mode};
+use sound::SoundPlugin;
 use ui::{Progress, UiPlugin};
 use world::{Shard, WorldPlugin};
 
@@ -76,6 +78,7 @@ fn main() {
             PolicePlugin,
             PhysicsPlugin,
             UiPlugin,
+            SoundPlugin,
         ))
         .add_systems(Update, reset.in_set(GameSet::Rules))
         .run();
