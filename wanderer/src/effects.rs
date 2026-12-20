@@ -32,8 +32,8 @@ pub fn lay_skids(
     time: Res<Time>,
     mut clock: ResMut<SkidClock>,
     mode: Res<Mode>,
-    cars: Query<(&Transform, &Car)>,
-    mut pool: Query<(&SkidSlot, &mut Skid, &mut Transform, &mut Visibility)>,
+    cars: Query<(&Transform, &Car), Without<SkidSlot>>,
+    mut pool: Query<(&SkidSlot, &mut Skid, &mut Transform, &mut Visibility), Without<Car>>,
 ) {
     if *mode != Mode::Driving {
         return;
