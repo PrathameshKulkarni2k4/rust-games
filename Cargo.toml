@@ -1,0 +1,11 @@
+[workspace]
+members = ["lamplighter", "wanderer"]
+resolver = "2"
+
+# Profiles live at the workspace root: one shared target/ folder means Bevy is
+# compiled once for every game in here, not once per game.
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3
