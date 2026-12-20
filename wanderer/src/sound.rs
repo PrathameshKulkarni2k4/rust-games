@@ -39,7 +39,8 @@ pub struct SoundPlugin;
 
 impl Plugin for SoundPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, (load, spawn_engine, spawn_siren))
+        // .chain() matters: spawn_siren reads the Sfx resource that load inserts
+        app.add_systems(Startup, (load, spawn_engine, spawn_siren).chain())
             .add_systems(Update, (toggle_mute, engine_audio, siren_audio));
     }
 }
