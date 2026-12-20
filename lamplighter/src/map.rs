@@ -6,7 +6,7 @@ use std::collections::VecDeque;
 use bevy::prelude::*;
 
 use crate::config::*;
-use crate::game::{Run, ShadowKind};
+use crate::game::{Run, Shadow, ShadowKind};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Tile {
@@ -121,17 +121,9 @@ pub fn build(seed: u64, depth: u32) -> (Map, Run) {
     let relic_at = centre(&rooms[rooms.len() / 2]);
     tiles[(stairs.y * MAP_W + stairs.x) as usize] = Tile::Stairs;
 
-    // the shadow starts in whichever room is furthest from you
-    let mut shadow = centre(&rooms[1]);
-    let mut furthest = 0;
-    for room in rooms.iter() {
-        let spot = centre(room);
-        let distance = (spot - player).abs().element_sum();
-        if distance > furthest {
-            furthest = distance;
-            shadow = spot;
-        }
-    }
+    // rooms ordered by how far they are from you, so shadows start far away
+    let mut order: Vec<usize> = (0..rooms.len()).collect();
+    order.sort_by_key(|i| -((centre(&rooms[*i]) - player).abs().element_sum()));
 
     let mut jars = Vec::new();
     for index in [1usize, 2, 3] {
@@ -150,18 +142,25 @@ pub fn build(seed: u64, depth: u32) -> (Map, Run) {
 
     let mut run = Run::fresh(seed, depth);
     run.player = player;
-    run.shadow = shadow;
     run.relic_at = relic_at;
     run.jars_taken = vec![false; jars.len()];
     run.jars = jars;
 
-    // what you meet gets worse the deeper you get
-    run.shadow_kind = match depth % 3 {
-        0 => ShadowKind::Stalker,
-        1 => ShadowKind::Brute,
-        _ => ShadowKind::Swarm,
-    };
-    run.shadow_hp = run.shadow_kind.hp();
+    // one shadow at depth 0, more as you go deeper, and the mix cycles
+    let count = (1 + depth as usize).min(MAX_SHADOWS);
+    for slot in 0..count {
+        let room = order[slot.min(order.len() - 1)];
+        let kind = match (depth as usize + slot) % 3 {
+            0 => ShadowKind::Stalker,
+            1 => ShadowKind::Brute,
+            _ => ShadowKind::Swarm,
+        };
+        run.shadows.push(Shadow {
+            pos: centre(&rooms[room]),
+            kind,
+            hp: kind.hp(),
+        });
+    }
 
     (map, run)
 }

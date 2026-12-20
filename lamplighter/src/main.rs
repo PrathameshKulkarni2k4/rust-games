@@ -7,12 +7,14 @@
 //! Layout:
 //!   shared   the GameSet ordering enum
 //!   config   every tunable number
+//!   save     progress that survives closing the game
 //!   map      cellar generation, line of sight, light, shadow pathfinding
-//!   game     the run: oil, lamps, relic, and every way it can end
+//!   game     the run: oil, lamps, relic, shadows, phases
 //!   render   tiles, sprites, fog of war
-//!   ui       the HUD
+//!   ui       HUD, title screen, pause
+//!   sound    generated clips
 //!
-//! Controls:  WASD / arrows step,  E plant a lamp,  R descend somewhere new.
+//! Controls:  WASD / arrows step,  E plant a lamp,  ESC pause,  R descend again.
 //!
 //! Run:  cargo run -p lamplighter
 
@@ -20,6 +22,7 @@ mod config;
 mod game;
 mod map;
 mod render;
+mod save;
 mod shared;
 mod sound;
 mod ui;
@@ -36,6 +39,7 @@ use ui::UiPlugin;
 
 fn main() {
     let (map, run) = build(SEED, 0);
+    let best = save::load();
 
     App::new()
         .add_plugins(DefaultPlugins.set(WindowPlugin {
@@ -48,6 +52,7 @@ fn main() {
         }))
         .insert_resource(map)
         .insert_resource(run)
+        .insert_resource(best)
         .configure_sets(
             Update,
             (

@@ -15,5 +15,6 @@ pub const SHADOW_HP: i32 = 3;
 
 pub const ROOM_COUNT: i32 = 9;
 pub const MAX_JARS: usize = 4;
+pub const MAX_SHADOWS: usize = 3;
 
 pub const SEED: u64 = 0x5EED_1234_ABCD_9876;

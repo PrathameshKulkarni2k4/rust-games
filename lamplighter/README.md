@@ -52,9 +52,23 @@ becoming noise.
 
 | Key | Action |
 |---|---|
+| `SPACE` / `ENTER` | start from the title screen |
 | `WASD` / arrows | step one tile |
 | `E` | plant a lamp here (20 oil) |
-| `R` | descend into a new cellar |
+| `ESC` / `P` | pause and resume |
+| `R` | descend again after a run ends |
+
+## Progress that survives
+
+Deepest cellar cleared and total escapes are written to
+`%APPDATA%\lamplighter\progress.txt` — two lines, no database. If the file is
+missing or corrupt you start from zero, which is the right failure for a score.
+
+## Shipping it
+
+`RELEASE.md` in the repo root has the full last mile: release build, what to put
+in the zip, the itch.io settings, how to record the six-second GIF, and the
+honest checklist to run before publishing.
 
 ## Run it
 

@@ -1,31 +1,54 @@
-//! The HUD: oil, light, lamps, relic, seed, and the message of the moment.
+//! The HUD, the title screen, and the pause card.
 
 use bevy::prelude::*;
 
 use crate::config::LAMP_COST;
 use crate::game::{light_radius, Phase, Run};
+use crate::save::Best;
 use crate::shared::GameSet;
 
 #[derive(Component)]
 pub struct Hud;
 
-pub fn update_hud(run: Res<Run>, mut texts: Query<&mut Text, With<Hud>>) {
+pub fn update_hud(run: Res<Run>, best: Res<Best>, mut texts: Query<&mut Text, With<Hud>>) {
+    let record = if best.depth > 0 {
+        format!("deepest {}   escapes {}", best.depth, best.wins)
+    } else {
+        String::from("no escapes yet")
+    };
+
     let body = match run.phase {
+        Phase::Title => format!(
+            "LAMPLIGHTER\n\n\
+             You are the lamplighter of a town that loses the sun.\n\
+             Take the relic. Reach the stairs. Keep enough oil to get out.\n\n\
+             WASD / arrows   step\n\
+             E               plant a lamp ({LAMP_COST} oil, permanent light)\n\
+             ESC             pause\n\n\
+             {record}\n\n\
+             PRESS SPACE TO DESCEND"
+        ),
         Phase::Playing => format!(
-            "depth {}   oil {}   light {}   lamps {}   relic {}   cellar {}\nhunting you: {}\n{}\nWASD step   E lamp ({} oil)   R descend",
+            "depth {}   oil {}   light {}   lamps {}   relic {}   cellar {}\n\
+             hunting you: {}\n\
+             {}\n\
+             WASD step   E lamp   ESC pause   {record}",
             run.depth + 1,
             run.oil,
             light_radius(&run),
             run.lamps.len(),
             if run.relic { "TAKEN" } else { "not yet" },
             run.seed % 10_000,
-            run.shadow_kind.name(),
-            run.message,
-            LAMP_COST
+            shadow_roster(&run),
+            run.message
+        ),
+        Phase::Paused => format!(
+            "PAUSED\n\n{}\n\nESC to resume",
+            run.message
         ),
         Phase::Dead => format!("{}\n\nPRESS R TO DESCEND AGAIN", run.message),
         Phase::Won => format!(
-            "{}\n\nOut in {} steps. PRESS R FOR A NEW CELLAR",
+            "{}\n\nOut in {} steps. PRESS R FOR A DEEPER CELLAR",
             run.message, run.steps
         ),
     };
@@ -33,6 +56,15 @@ pub fn update_hud(run: Res<Run>, mut texts: Query<&mut Text, With<Hud>>) {
     for mut text in &mut texts {
         *text = Text::new(body.clone());
     }
+}
+
+fn shadow_roster(run: &Run) -> String {
+    if run.shadows.is_empty() {
+        return String::from("nothing");
+    }
+    let mut names: Vec<&str> = run.shadows.iter().map(|shadow| shadow.kind.name()).collect();
+    names.sort_unstable();
+    names.join(", ")
 }
 
 pub struct UiPlugin;

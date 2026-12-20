@@ -1,5 +1,5 @@
-//! Everything the player sees: one entity per tile, recoloured rather than
-//! respawned, plus the sprites that move.
+//! Everything the player sees: one entity per tile recoloured rather than
+//! respawned, a fixed pool of shadow sprites, and the pickups.
 
 use bevy::prelude::*;
 
@@ -12,8 +12,10 @@ use crate::ui::Hud;
 #[derive(Component)]
 pub struct PlayerSprite;
 
+/// Shadow sprites are a fixed pool: `ShadowSprite(2)` is the third shadow.
+/// Reusing entities beats spawning and despawning every time a shadow dies.
 #[derive(Component)]
-pub struct ShadowSprite;
+pub struct ShadowSprite(pub usize);
 
 #[derive(Component)]
 pub struct RelicSprite;
@@ -91,13 +93,16 @@ pub fn setup(
         PlayerSprite,
     ));
 
-    let shadow_at = world_of(run.shadow, map.w, map.h);
-    commands.spawn((
-        Mesh2d(meshes.add(Rectangle::new(TILE * 0.55, TILE * 0.55))),
-        MeshMaterial2d(art.shadow.clone()),
-        Transform::from_xyz(shadow_at.x, shadow_at.y, 1.0),
-        ShadowSprite,
-    ));
+    let shadow_mesh = meshes.add(Rectangle::new(TILE * 0.55, TILE * 0.55));
+    for index in 0..MAX_SHADOWS {
+        commands.spawn((
+            Mesh2d(shadow_mesh.clone()),
+            MeshMaterial2d(art.shadow.clone()),
+            Transform::from_xyz(0.0, 0.0, 1.0),
+            Visibility::Hidden,
+            ShadowSprite(index),
+        ));
+    }
 
     let relic_at = world_of(run.relic_at, map.w, map.h);
     commands.spawn((
@@ -108,9 +113,10 @@ pub fn setup(
         RelicSprite,
     ));
 
+    let jar_mesh = meshes.add(Rectangle::new(TILE * 0.4, TILE * 0.4));
     for index in 0..MAX_JARS {
         commands.spawn((
-            Mesh2d(meshes.add(Rectangle::new(TILE * 0.4, TILE * 0.4))),
+            Mesh2d(jar_mesh.clone()),
             MeshMaterial2d(art.jar.clone()),
             Transform::from_xyz(0.0, 0.0, 1.5),
             Visibility::Hidden,
@@ -138,44 +144,56 @@ pub fn setup(
     commands.insert_resource(TileEntities(entities));
 }
 
-/// The shadow wears a different colour depending on what it is.
-pub fn sync_shadow_kind(
-    run: Res<Run>,
-    art: Res<Art>,
-    mut shadows: Query<(&mut MeshMaterial2d<ColorMaterial>, &ShadowSprite)>,
-) {
-    let wanted = match run.shadow_kind {
-        ShadowKind::Stalker => art.shadow.clone(),
-        ShadowKind::Brute => art.shadow_brute.clone(),
-        ShadowKind::Swarm => art.shadow_swarm.clone(),
-    };
-
-    for (mut material, _) in &mut shadows {
-        if material.0 != wanted {
-            material.0 = wanted.clone();
-        }
-    }
-}
-
 pub fn initial_light(mut map: ResMut<Map>, run: Res<Run>) {
     recompute_light(&mut map, &run);
 }
 
-pub fn sync_sprites(
+pub fn sync_player(
     run: Res<Run>,
     map: Res<Map>,
     mut players: Query<&mut Transform, With<PlayerSprite>>,
-    mut shadows: Query<&mut Transform, (With<ShadowSprite>, Without<PlayerSprite>)>,
 ) {
     if let Ok(mut transform) = players.single_mut() {
         let at = world_of(run.player, map.w, map.h);
         transform.translation.x = at.x;
         transform.translation.y = at.y;
     }
-    if let Ok(mut transform) = shadows.single_mut() {
-        let at = world_of(run.shadow, map.w, map.h);
+}
+
+/// Position, colour and visibility for the whole shadow pool in one pass.
+pub fn sync_shadows(
+    run: Res<Run>,
+    map: Res<Map>,
+    art: Res<Art>,
+    mut shadows: Query<(
+        &ShadowSprite,
+        &mut Transform,
+        &mut Visibility,
+        &mut MeshMaterial2d<ColorMaterial>,
+    )>,
+) {
+    for (marker, mut transform, mut visibility, mut material) in &mut shadows {
+        let index = marker.0;
+
+        if index >= run.shadows.len() {
+            *visibility = Visibility::Hidden;
+            continue;
+        }
+
+        let shadow = run.shadows[index];
+        let at = world_of(shadow.pos, map.w, map.h);
         transform.translation.x = at.x;
         transform.translation.y = at.y;
+        *visibility = Visibility::Visible;
+
+        let wanted = match shadow.kind {
+            ShadowKind::Stalker => art.shadow.clone(),
+            ShadowKind::Brute => art.shadow_brute.clone(),
+            ShadowKind::Swarm => art.shadow_swarm.clone(),
+        };
+        if material.0 != wanted {
+            material.0 = wanted;
+        }
     }
 }
 
@@ -257,9 +275,7 @@ impl Plugin for RenderPlugin {
         app.add_systems(Startup, (setup, initial_light).chain())
             .add_systems(
                 Update,
-                (sync_sprites, sync_pickups, sync_shadow_kind, refresh_tiles)
-                    .chain()
-                    .run_if(crate::game::is_playing)
+                (sync_player, sync_shadows, sync_pickups, refresh_tiles)
                     .in_set(GameSet::Render),
             );
     }
