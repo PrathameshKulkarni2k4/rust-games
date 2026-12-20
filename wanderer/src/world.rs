@@ -283,7 +283,7 @@ fn spawn_character(
     };
 
     spawn(crate::character::Slot::Hips, hip_mesh.clone(), trousers.clone());
-    spawn(crate::character::Slot::Torso, torso_mesh, shirt);
+    spawn(crate::character::Slot::Torso, torso_mesh, shirt.clone());
     spawn(crate::character::Slot::Head, head_mesh, skin.clone());
 
     for side in 0..2 {

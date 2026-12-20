@@ -7,7 +7,6 @@
 use bevy::prelude::*;
 
 use crate::car::Car;
-use crate::config::*;
 use crate::police::Cop;
 use crate::shared::GameSet;
 
