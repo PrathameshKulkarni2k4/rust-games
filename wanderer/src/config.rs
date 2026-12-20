@@ -7,7 +7,10 @@ use bevy::prelude::*;
 /// Physics runs at a fixed 64 Hz, so behaviour does not change with frame rate.
 pub const FIXED_HZ: f64 = 64.0;
 
-pub const WALK_SPEED: f32 = 7.0;
+/// Walking speed in metres per second. This is the number that decides whether
+/// the walk cycle looks human: at 171 steps/min the legs can carry 2.0 m/s with
+/// no foot slip, and anything faster starts to skate.
+pub const WALK_SPEED: f32 = 2.2;
 pub const JUMP_SPEED: f32 = 8.5;
 pub const GRAVITY: f32 = -24.0;
 pub const PLAYER_HALF: f32 = 0.45;
