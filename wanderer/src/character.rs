@@ -67,7 +67,6 @@ impl Default for Gait {
 const THIGH: f32 = 0.49;
 const SHIN: f32 = 0.46;
 const LEG: f32 = THIGH + SHIN;
-const SHOULDER_HEIGHT: f32 = 1.40;
 const UPPER_ARM: f32 = 0.28;
 const LOWER_ARM: f32 = 0.26;
 
@@ -226,6 +225,15 @@ pub fn animate_character(
         0.0
     };
 
+    // One spine frame, shared by everything above the pelvis: when the pelvis
+    // drops during a run, the shoulders and head drop with it instead of staying
+    // at a fixed height and tearing away from the body.
+    let lean_rotation = Quat::from_rotation_x(params.lean);
+    let spine = pelvis + root;
+    let torso_centre = spine + lean_rotation * Vec3::new(0.0, 0.22, 0.0);
+    let shoulder_centre = spine + lean_rotation * Vec3::new(0.0, 0.48, 0.0);
+    let head_centre = spine + lean_rotation * Vec3::new(0.0, 0.62, 0.0);
+
     let yaw = player.rotation.to_euler(EulerRot::YXZ).0;
     let body = Quat::from_rotation_y(yaw);
     let origin = player.translation;
@@ -246,20 +254,16 @@ pub fn animate_character(
             Slot::Hips => Transform::from_xyz(sway, pelvis + root, 0.0),
 
             Slot::Torso => {
-                // upright: a person does not lean forward to stand
-                let lean = params.lean;
                 let twist = 0.05 * moving * (std::f32::consts::TAU * gait.phase).sin();
-                Transform::from_xyz(sway * 0.5, pelvis + 0.22 + root, 0.0).with_rotation(
-                    Quat::from_rotation_y(twist) * Quat::from_rotation_x(lean),
-                )
+                Transform::from_translation(torso_centre)
+                    .with_rotation(Quat::from_rotation_y(twist) * lean_rotation)
             }
 
             Slot::Head => {
-                // the head stays level while the body rises and falls
-                // the head stays level: it counters only part of the pelvis rise,
-                // and leans with the torso when running
-                let rise = (pelvis - (LEG - BEND_MARGIN)) * 0.3;
-                Transform::from_xyz(sway * 0.3, SHOULDER_HEIGHT + rise + 0.16 + root, 0.0)
+                // close to level: it leans with the spine only part of the way,
+                // which is what keeps a runner looking ahead
+                Transform::from_translation(head_centre)
+                    .with_rotation(lean_rotation * Quat::from_rotation_x(-params.lean * 0.55))
             }
 
             Slot::ArmUpper(side) | Slot::ArmLower(side) | Slot::Hand(side) => {
@@ -270,32 +274,34 @@ pub fn animate_character(
                 let arm = (std::f32::consts::TAU * leg_phase).sin() * params.arm_swing;
                 let angle = arm * sign;
 
-                let pivot = Vec3::new(
-                    sign * 0.25 + sway * 0.4,
-                    SHOULDER_HEIGHT + (pelvis - (LEG - BEND_MARGIN)) + root,
-                    0.0,
-                );
+                let shoulder = shoulder_centre
+                    + lean_rotation * Vec3::new(sign * 0.25, 0.0, 0.0)
+                    + Vec3::new(sway * 0.4, 0.0, 0.0);
+
+                // the swing is measured from the leaned spine, not from vertical
+                let upper_angle = params.lean + angle;
+                let fore_angle = upper_angle - params.arm_bend;
+                let elbow = shoulder + swing(Vec3::new(0.0, -UPPER_ARM, 0.0), upper_angle);
 
                 match part.slot {
                     Slot::ArmUpper(_) => {
-                        let offset = swing(Vec3::new(0.0, -UPPER_ARM * 0.5, 0.0), angle);
-                        Transform::from_translation(pivot + offset)
-                            .with_rotation(Quat::from_rotation_x(angle))
+                        let centre =
+                            shoulder + swing(Vec3::new(0.0, -UPPER_ARM * 0.5, 0.0), upper_angle);
+                        Transform::from_translation(centre)
+                            .with_rotation(Quat::from_rotation_x(upper_angle))
                     }
                     Slot::ArmLower(_) => {
-                        let elbow = swing(Vec3::new(0.0, -UPPER_ARM, 0.0), angle);
-                        // a real arm hangs with a slight bend; a runner holds ~50-75 degrees
-                        let bend = params.arm_bend;
-                        let offset = swing(Vec3::new(0.0, -LOWER_ARM * 0.5, 0.0), angle - bend);
-                        Transform::from_translation(pivot + elbow + offset)
-                            .with_rotation(Quat::from_rotation_x(angle - bend))
+                        let centre =
+                            elbow + swing(Vec3::new(0.0, -LOWER_ARM * 0.5, 0.0), fore_angle);
+                        Transform::from_translation(centre)
+                            .with_rotation(Quat::from_rotation_x(fore_angle))
                     }
                     _ => {
-                        let reach = swing(
-                            Vec3::new(0.0, -(UPPER_ARM + LOWER_ARM), 0.0),
-                            angle - params.arm_bend,
-                        );
-                        Transform::from_translation(pivot + reach)
+                        // the hand belongs at the END of the forearm. Placing it from
+                        // the shoulder is why it floated away from the arm.
+                        let hand = elbow + swing(Vec3::new(0.0, -LOWER_ARM, 0.0), fore_angle);
+                        Transform::from_translation(hand)
+                            .with_rotation(Quat::from_rotation_x(fore_angle))
                     }
                 }
             }
