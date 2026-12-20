@@ -59,6 +59,10 @@ pub struct Art {
     pub bark: Handle<StandardMaterial>,
     pub leaves: Handle<StandardMaterial>,
     pub skid_mesh: Handle<Mesh>,
+    pub pole_mesh: Handle<Mesh>,
+    pub head_mesh: Handle<Mesh>,
+    pub trunk_mesh: Handle<Mesh>,
+    pub canopy_mesh: Handle<Mesh>,
     pub skid_material: Handle<StandardMaterial>,
 }
 
@@ -223,6 +227,23 @@ fn spawn_street_furniture(
             }
         }
     }
+}
+
+/// Everything the city owns: ground, buildings, road paint, lamps and trees.
+/// Startup and every new run both call this, which is why a restart no longer
+/// leaves you in a city with no lamps.
+pub fn spawn_city_props(commands: &mut Commands, art: &Art, seed: u64) {
+    let buildings = spawn_city(commands, art, seed);
+    spawn_road_paint(commands, art);
+    spawn_street_furniture(
+        commands,
+        art,
+        &buildings,
+        &art.pole_mesh.clone(),
+        &art.head_mesh.clone(),
+        &art.trunk_mesh.clone(),
+        &art.canopy_mesh.clone(),
+    );
 }
 
 /// Dashed centre lines down every road. Cheap, and they do more for "this is a
@@ -443,6 +464,10 @@ pub fn setup(
             ..default()
         }),
         skid_mesh: cube.clone(),
+        pole_mesh: cube.clone(),
+        head_mesh: cube.clone(),
+        trunk_mesh: cube.clone(),
+        canopy_mesh: meshes.add(Sphere::new(0.5)),
         skid_material: materials.add(StandardMaterial {
             base_color: Color::srgb(0.07, 0.07, 0.08),
             perceptual_roughness: 0.9,
@@ -450,22 +475,7 @@ pub fn setup(
         }),
     };
 
-    let buildings = spawn_city(&mut commands, &art, session.seed);
-    spawn_road_paint(&mut commands, &art);
-
-    let pole_mesh = cube.clone();
-    let head_mesh = cube.clone();
-    let trunk_mesh = cube.clone();
-    let canopy_mesh = meshes.add(Sphere::new(0.5));
-    spawn_street_furniture(
-        &mut commands,
-        &art,
-        &buildings,
-        &pole_mesh,
-        &head_mesh,
-        &trunk_mesh,
-        &canopy_mesh,
-    );
+    spawn_city_props(&mut commands, &art, session.seed);
     spawn_shards(&mut commands, &art, &session.shards);
     crate::effects::spawn_skid_pool(&mut commands, &art);
 
