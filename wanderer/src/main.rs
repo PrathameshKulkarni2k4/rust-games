@@ -99,15 +99,20 @@ fn main() {
             Update,
             (GameSet::Movement, GameSet::Camera, GameSet::Ui).chain(),
         )
+        // Bevy implements Plugins for tuples up to 15, so this is two groups:
+        // world and simulation first, then presentation.
         .add_plugins((
             SessionPlugin,
             WorldPlugin,
             PlayerPlugin,
             CarPlugin,
-            CameraPlugin,
             PolicePlugin,
             PhysicsPlugin,
+            CrowdPlugin,
             UiPlugin,
+        ))
+        .add_plugins((
+            CameraPlugin,
             MinimapPlugin,
             SoundPlugin,
             FeedbackPlugin,
@@ -115,7 +120,6 @@ fn main() {
             EffectsPlugin,
             RigPlugin,
             PerfPlugin,
-            CrowdPlugin,
         ))
         .run();
 }
