@@ -22,7 +22,7 @@ use crate::shared::{GameSet, Mode};
 pub const MODEL_PATH: &str = "models/character.glb";
 
 /// Speeds at which the animation changes, in metres per second.
-const WALK_ABOVE: f32 = 0.25;
+const WALK_ABOVE: f32 = 0.30;
 const RUN_ABOVE: f32 = 2.6;
 /// The speeds the walk and run clips were recorded at. Playback is scaled by the
 /// ratio of real speed to these, so the feet keep up.

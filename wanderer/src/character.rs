@@ -227,9 +227,17 @@ pub fn animate_character(
     let dt = time.delta_secs().max(0.0001);
     gait.clock += dt;
 
-    let moved = player.translation.distance(gait.last_position);
+    // HORIZONTAL distance only. Gravity and collision resolution nudge the player
+    // a centimetre up and down every frame; measured in 3D that reads as walking
+    // speed, so a character standing still kept switching to walk. Gait is about
+    // how fast you are moving across the ground, not whether you are bobbing.
+    let delta = player.translation - gait.last_position;
+    let moved = Vec2::new(delta.x, delta.z).length();
     gait.last_position = player.translation;
     gait.speed = gait.speed * 0.85 + (moved / dt) * 0.15;
+    if gait.speed < 0.05 {
+        gait.speed = 0.0;
+    }
 
     let walking = gait.speed > 0.15;
     let params = gait_params(gait.speed);
