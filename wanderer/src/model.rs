@@ -1,47 +1,69 @@
-//! A real character model, when you have one.
+//! A real character model.
 //!
-//! Everything here is behind the `gltf-model` feature, so the default build is
-//! untouched. Enable it when `assets/models/character.glb` exists:
+//! `assets/models/character.glb` holds a rigged Mixamo character with three
+//! animations — Idle, Walk, Run — merged from the FBX files the project was given.
+//! Everything here is behind the `gltf-model` feature so the default build never
+//! depends on Bevy's newer scene and animation-graph API:
 //!
 //!     cargo run -p wanderer --features gltf-model
 //!
-//! The model replaces the primitive figure; movement, collision and the camera
-//! are unchanged, because they only ever knew about the invisible player entity.
+//! Movement, collision, the camera and the police are untouched: they only ever
+//! knew about the invisible player entity.
 
 use bevy::prelude::*;
 use bevy::world_serialization::WorldInstanceReady;
 
 use crate::config::PLAYER_HEIGHT;
 use crate::player::Player;
-use crate::shared::GameSet;
+use crate::shared::{GameSet, Mode};
 
 pub const MODEL_PATH: &str = "models/character.glb";
+
+/// Speeds at which the animation changes, in metres per second.
+const WALK_ABOVE: f32 = 0.25;
+const RUN_ABOVE: f32 = 2.6;
 
 #[derive(Component)]
 pub struct CharacterModel;
 
-/// The animation to start once the scene has actually spawned.
+/// Marks the entity inside the loaded scene that owns the `AnimationPlayer`.
+#[derive(Component)]
+struct CharacterAnimator;
+
+#[derive(Clone, Copy)]
+struct Clips {
+    idle: AnimationNodeIndex,
+    walk: AnimationNodeIndex,
+    run: AnimationNodeIndex,
+}
+
 #[derive(Component)]
 struct PlayOnLoad {
     graph: Handle<AnimationGraph>,
-    index: AnimationNodeIndex,
+    clips: Clips,
 }
 
 pub fn model_available() -> bool {
     std::path::Path::new("assets/models/character.glb").exists()
 }
 
-/// Loads the glTF scene and the animation graph, then spawns the root that the
-/// scene will be parented under.
+/// Builds one graph holding all three clips and spawns the scene root.
 pub fn spawn_model(
     mut commands: Commands,
     assets: Res<AssetServer>,
     mut graphs: ResMut<Assets<AnimationGraph>>,
 ) {
-    // Animation 0 is the first clip in the file. Export idle first, then walk,
-    // then run, and this plays idle.
-    let (graph, index) =
-        AnimationGraph::from_clip(assets.load(GltfAssetLabel::Animation(0).from_asset(MODEL_PATH)));
+    let clip = |index: u32| {
+        assets.load(GltfAssetLabel::Animation(index).from_asset(MODEL_PATH))
+    };
+
+    let mut graph = AnimationGraph::new();
+    let root = graph.root;
+    let clips = Clips {
+        idle: graph.add_clip(clip(0), 1.0, root),
+        walk: graph.add_clip(clip(1), 1.0, root),
+        run: graph.add_clip(clip(2), 1.0, root),
+    };
     let graph = graphs.add(graph);
 
     commands
@@ -50,13 +72,13 @@ pub fn spawn_model(
             Transform::default(),
             Visibility::Visible,
             CharacterModel,
-            PlayOnLoad { graph, index },
+            PlayOnLoad { graph, clips },
         ))
         .observe(start_animation);
 }
 
-/// Runs when the scene finishes spawning: finds the animation player inside the
-/// loaded hierarchy and starts it.
+/// Runs when the scene has finished spawning: finds the player inside the loaded
+/// hierarchy, connects it to the graph and starts the idle clip.
 fn start_animation(
     ready: On<WorldInstanceReady>,
     mut commands: Commands,
@@ -70,27 +92,73 @@ fn start_animation(
 
     for child in children.iter_descendants(ready.entity) {
         if let Ok(mut player) = players.get_mut(child) {
-            player.play(play.index).repeat();
+            player.play(play.clips.idle).repeat();
             commands
                 .entity(child)
-                .insert(AnimationGraphHandle(play.graph.clone()));
+                .insert((AnimationGraphHandle(play.graph.clone()), CharacterAnimator));
         }
     }
 }
 
-/// The model sits on the player entity every frame. glTF characters usually face
-/// +Z while our player faces -Z, hence the half turn.
+/// Swaps between idle, walk and run by measured speed.
+///
+/// Deliberately uses only `play` and `repeat`, which are confirmed in Bevy's own
+/// example, rather than the transition API - a hard cut at these speeds is barely
+/// visible, and one unverified call is enough risk for code that cannot be
+/// compiled where it was written.
+fn drive_animation(
+    gait: Res<crate::character::Gait>,
+    pending: Query<&PlayOnLoad>,
+    mut players: Query<&mut AnimationPlayer, With<CharacterAnimator>>,
+    mut current: Local<Option<u8>>,
+) {
+    let Ok(play) = pending.single() else {
+        return;
+    };
+
+    let wanted: u8 = if gait.speed > RUN_ABOVE {
+        2
+    } else if gait.speed > WALK_ABOVE {
+        1
+    } else {
+        0
+    };
+
+    if *current == Some(wanted) {
+        return;
+    }
+
+    let index = match wanted {
+        2 => play.clips.run,
+        1 => play.clips.walk,
+        _ => play.clips.idle,
+    };
+
+    for mut player in &mut players {
+        player.play(index).repeat();
+    }
+    *current = Some(wanted);
+}
+
+/// The model rides on the player entity every frame. glTF characters face +Z and
+/// our player faces -Z, hence the half turn. Hidden while driving.
 pub fn follow_player(
+    mode: Res<Mode>,
     players: Query<&Transform, (With<Player>, Without<CharacterModel>)>,
-    mut models: Query<&mut Transform, (With<CharacterModel>, Without<Player>)>,
+    mut models: Query<(&mut Transform, &mut Visibility), (With<CharacterModel>, Without<Player>)>,
 ) {
     let Ok(player) = players.single() else {
         return;
     };
 
-    for mut model in &mut models {
-        model.translation = player.translation - Vec3::Y * (PLAYER_HEIGHT * 0.5);
-        model.rotation = player.rotation * Quat::from_rotation_y(std::f32::consts::PI);
+    for (mut transform, mut visibility) in &mut models {
+        transform.translation = player.translation - Vec3::Y * (PLAYER_HEIGHT * 0.5);
+        transform.rotation = player.rotation * Quat::from_rotation_y(std::f32::consts::PI);
+        *visibility = if *mode == Mode::OnFoot {
+            Visibility::Visible
+        } else {
+            Visibility::Hidden
+        };
     }
 }
 
@@ -98,7 +166,9 @@ pub struct ModelPlugin;
 
 impl Plugin for ModelPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, spawn_model)
-            .add_systems(Update, follow_player.in_set(GameSet::Camera));
+        app.add_systems(Startup, spawn_model).add_systems(
+            Update,
+            (drive_animation, follow_player).in_set(GameSet::Camera),
+        );
     }
 }

@@ -1,70 +1,44 @@
-# Putting a real character in Wanderer
+# The character model
 
-The primitive figure in `character.rs` is code: 20 shapes on a procedural rig. It
-can look clean and stylised, but it will never look like a hand-sculpted character,
-because a sculpted character is an **art asset**, not something a renderer can
-generate.
+`wanderer/assets/models/character.glb` — a rigged Mixamo character with three
+animations: **Idle**, **Walk**, **Run**.
 
-This is the path to a real one. It is a switch, not a rewrite: movement, collision,
-the camera and the police all only ever knew about the invisible player entity, so
-they do not change.
+Built from the three FBX files provided (`Idle.fbx`, `Female_Start_Walking.fbx`,
+`Treadmill_Running.fbx`) with:
 
-## 1. Get a rigged character
+1. `FBX2glTF` v0.9.7 → one `.glb` per animation.
+2. A merge script that copies each animation's accessor data into the Idle file
+   and remaps channels **by bone name**, not index.
 
-**Mixamo** (Adobe, free, commercial use allowed): <https://www.mixamo.com>
+Result, verified by reloading the file:
 
-- Pick a character from the library.
-- Pick an animation — `Idle` first.
-- **Download** → Format **FBX Binary (.fbx)**, Skin **With Skin**, 30 fps.
+| | |
+|---|---|
+| Nodes | 68 (65 joints) |
+| Meshes | 1 (`Beta_Surface`) |
+| Height | 1.809 m — already in metres, no scaling needed |
+| Animations | Idle 16.6 s, Walk 1.8 s, Run 7.8 s |
+| Channels | 53 each |
 
-You need three animations, downloaded one at a time: **Idle**, **Walking**, **Running**.
+The second mesh Mixamo ships, `Beta_Joints`, is the skeleton's joint display. FBX
+visibility does not survive conversion, so it was unhooked — otherwise it renders
+as a pile of spheres around the character.
 
-## 2. Merge them into one glTF
-
-Mixamo gives you one file per animation. A game wants one file with all three.
-
-In **Blender** (free):
-
-1. `File > Import > FBX` — the character, with skin.
-2. `File > Import > FBX` — the walk. In the importer, leave "Automatic Bone
-   Orientation" on. Rename the imported action to `Walk` in the Action Editor.
-3. Repeat for the run, naming it `Run`.
-4. Select only the character's armature and mesh.
-5. `File > Export > glTF 2.0 (.glb)` — tick **Animation**, and under
-   `Animation > Animation Mode` choose **Actions** so all three are exported.
-6. Save it as `character.glb`.
-
-**Order matters**: the game plays **animation 0**, so export with `Idle` first.
-In Blender that is the order the actions appear in the NLA / the export list.
-
-## 3. Drop it in
-
-```
-wanderer/assets/models/character.glb
-```
-
-## 4. Run it
+## Running it
 
 ```powershell
 cargo run -p wanderer --features gltf-model
 ```
 
-With the feature on and the file present, the glTF character replaces the primitive
-figure. Without the feature, or without the file, nothing changes.
+The model replaces the primitive figure and switches between idle, walk and run
+from measured speed. Without the feature, the primitive figure is used and
+nothing else changes.
 
-## What it does and does not do yet
+## Still missing
 
 | | |
 |---|---|
-| Follows the player, turns with them | yes |
-| Plays animation 0 on a loop | yes |
-| Blends idle → walk → run by speed | **not yet** — needs one more session |
-| Fits a model not 1.8 m tall | **not yet** — scale is 1:1, metres |
-
-## Why it is behind a feature flag
-
-The glTF path uses Bevy 0.20's newer scene API (`WorldAssetRoot` plus a
-`WorldInstanceReady` observer) and its animation graph. That code cannot be
-compile-checked where this was written, so it is off by default: the normal build
-never depends on it. If it fails to compile, the game still builds and runs, and
-only `--features gltf-model` is affected.
+| Blending between clips | it hard-cuts at 0.25 and 2.6 m/s |
+| Clip speed matched to movement | the walk clip plays at its own rate |
+| **The Walk clip is a transition** | `Female_Start_Walking` is a *start* animation, so it does not loop cleanly. Download a plain looping `Walking` clip from Mixamo to fix it. |
+| Foot contact | the model's feet are not placed by the IK; the clip does that |
