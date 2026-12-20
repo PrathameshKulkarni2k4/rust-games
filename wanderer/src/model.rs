@@ -180,7 +180,12 @@ fn drive_animation(
         if changed {
             player.play(index).repeat();
         }
-        player.set_speed(rate);
+        // set_speed lives on the ACTIVE ANIMATION, not on the player.
+        // AnimationPlayer::adjust_speeds multiplies, so calling it every frame
+        // would compound and run away.
+        if let Some(active) = player.animation_mut(index) {
+            active.set_speed(rate);
+        }
     }
 
     if changed {
