@@ -140,7 +140,8 @@ impl Plugin for PlayerPlugin {
         .add_systems(
             FixedUpdate,
             apply_gravity.run_if(playing).in_set(GameSet::Movement),
-            carry_lamp.in_set(GameSet::Camera),
-        );
+        )
+        // the lamp is presentation, so it belongs in Update with the camera
+        .add_systems(Update, carry_lamp.in_set(GameSet::Camera));
     }
 }
