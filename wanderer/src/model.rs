@@ -16,6 +16,7 @@ use bevy::prelude::*;
 use bevy::world_serialization::WorldInstanceReady;
 
 use crate::config::PLAYER_HEIGHT;
+use crate::crowd::Pedestrian;
 use crate::player::Player;
 use crate::shared::{GameSet, Mode};
 
@@ -36,8 +37,29 @@ const WALK_NAMES: &[&str] = &["walk", "andar", "caminh"];
 const RUN_NAMES: &[&str] = &["run", "correr", "corrida", "jog"];
 const JUMP_NAMES: &[&str] = &["jump", "pular", "salto"];
 
+/// Crowd variants from the same CC0 pack. All 55 characters share the 19-bone
+/// rig, so they can be driven by one animation graph built from any of them.
+const CROWD_MODELS: &[&str] = &[
+    "models/crowd/crowd_spectator_man_blue_tshirt.glb",
+    "models/crowd/crowd_spectator_man_gray_jacket.glb",
+    "models/crowd/crowd_marshal_man_orange_vest.glb",
+    "models/crowd/crowd_mechanic_woman_orange_overalls.glb",
+    "models/crowd/crowd_driver_woman_green_racing_suit.glb",
+];
+
 #[derive(Component)]
 pub struct CharacterModel;
+
+/// A crowd scene root that rides on its pedestrian entity.
+#[derive(Component)]
+struct FollowPedestrian(Entity);
+
+/// The graph and clip indices, shared by the player and every pedestrian.
+#[derive(Resource, Clone, Copy)]
+struct SharedCharacter {
+    graph: Handle<AnimationGraph>,
+    clips: Clips,
+}
 
 #[derive(Component)]
 struct CharacterAnimator;
@@ -57,6 +79,7 @@ struct Clips {
 struct PlayOnLoad {
     graph: Handle<AnimationGraph>,
     clips: Clips,
+    start: AnimationNodeIndex,
 }
 
 /// Whether the model file is really there.
@@ -136,6 +159,7 @@ fn build_when_ready(
         jump: jump_handle.map(|handle| graph.add_clip(handle, 1.0, root)),
     };
     let graph = graphs.add(graph);
+    commands.insert_resource(SharedCharacter { graph: graph.clone(), clips });
 
     info!(
         "character.glb: {} clips found (jump: {})",
@@ -149,7 +173,11 @@ fn build_when_ready(
             Transform::default(),
             Visibility::Visible,
             CharacterModel,
-            PlayOnLoad { graph, clips },
+            PlayOnLoad {
+                graph: graph.clone(),
+                clips,
+                start: clips.idle,
+            },
         ))
         .observe(start_animation);
 }
@@ -167,7 +195,7 @@ fn start_animation(
 
     for child in children.iter_descendants(ready.entity) {
         if let Ok(mut player) = players.get_mut(child) {
-            player.play(play.clips.idle).repeat();
+            player.play(play.start).repeat();
             commands
                 .entity(child)
                 .insert((AnimationGraphHandle(play.graph.clone()), CharacterAnimator));
@@ -246,6 +274,54 @@ fn drive_animation(
     }
 }
 
+/// Gives every newly spawned pedestrian a real character from the pack.
+///
+/// Fires on `Added<Pedestrian>`, so it also covers a new run, where the crowd is
+/// respawned with the city.
+fn attach_crowd_models(
+    mut commands: Commands,
+    assets: Res<AssetServer>,
+    shared: Option<Res<SharedCharacter>>,
+    peds: Query<(Entity, &Transform), Added<Pedestrian>>,
+) {
+    let Some(shared) = shared else {
+        return;
+    };
+
+    for (entity, transform) in &peds {
+        let variant = entity.index() as usize % CROWD_MODELS.len();
+        let path = CROWD_MODELS[variant];
+
+        commands
+            .spawn((
+                WorldAssetRoot(assets.load(GltfAssetLabel::Scene(0).from_asset(path))),
+                *transform,
+                Visibility::Visible,
+                FollowPedestrian(entity),
+                PlayOnLoad {
+                    graph: shared.graph.clone(),
+                    clips: shared.clips,
+                    // pedestrians are always walking; the strip logic moves them
+                    start: shared.clips.walk,
+                },
+            ))
+            .observe(start_animation);
+    }
+}
+
+/// Each crowd scene rides on its pedestrian, feet on the ground.
+fn follow_pedestrians(
+    peds: Query<&Transform, With<Pedestrian>>,
+    mut models: Query<(&FollowPedestrian, &mut Transform), Without<Pedestrian>>,
+) {
+    for (follow, mut transform) in &mut models {
+        if let Ok(ped) = peds.get(follow.0) {
+            transform.translation = ped.translation - Vec3::Y * (PLAYER_HEIGHT * 0.5);
+            transform.rotation = ped.rotation * Quat::from_rotation_y(std::f32::consts::PI);
+        }
+    }
+}
+
 /// The model rides on the player entity every frame. glTF characters face +Z and
 /// our player faces -Z, hence the half turn. Hidden while driving.
 pub fn follow_player(
@@ -279,7 +355,15 @@ impl Plugin for ModelPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(Startup, start_load).add_systems(
             Update,
-            (build_when_ready, drive_animation, follow_player).chain().in_set(GameSet::Camera),
+            (
+                build_when_ready,
+                drive_animation,
+                follow_player,
+                attach_crowd_models,
+                follow_pedestrians,
+            )
+                .chain()
+                .in_set(GameSet::Camera),
         );
     }
 }

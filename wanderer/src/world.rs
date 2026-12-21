@@ -396,6 +396,32 @@ fn spawn_pedestrians(
                     continue;
                 }
 
+                // With a real character model the pedestrian is just a position:
+                // model.rs attaches a scene to it and drives the walk cycle.
+                let visual = if crate::character::using_gltf_model() {
+                    Visibility::Hidden
+                } else {
+                    Visibility::Visible
+                };
+
+                if crate::character::using_gltf_model() {
+                    commands.spawn((
+                        Transform::from_xyz(x, 0.9, z),
+                        visual,
+                        CityEntity,
+                        crate::crowd::Pedestrian {
+                            from,
+                            to,
+                            t: rng.next(),
+                            direction: if rng.next() < 0.5 { 1.0 } else { -1.0 },
+                            speed: 1.3 + rng.next() * 0.9,
+                            panic: 0.0,
+                        },
+                    ));
+                    placed += 1;
+                    continue;
+                }
+
                 commands.spawn((
                     Mesh3d(art.ped_mesh.clone()),
                     MeshMaterial3d(art.ped_materials[(rng.next() * 3.0) as usize % 3].clone()),
