@@ -33,6 +33,7 @@ mod car;
 mod character;
 mod config;
 mod crowd;
+mod district;
 mod effects;
 mod feedback;
 mod minimap;

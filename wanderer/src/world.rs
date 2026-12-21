@@ -151,10 +151,13 @@ fn spawn_street_furniture(
     };
 
     let mut index = 0;
+    let mut lit = 0;
 
     for line in ROAD_LINES.iter() {
         // step along the block centres, so lamps sit between intersections
-        for step in 0..BLOCKS_PER_SIDE {
+        // every other block only: the grid is three times bigger than it was, and
+        // a lamp on every block would be four thousand entities
+        for step in (0..BLOCKS_PER_SIDE).step_by(2) {
             let along = (step as f32 - (BLOCKS_PER_SIDE as f32 - 1.0) / 2.0) * PITCH;
 
             for side in [-6.4f32, 6.4] {
@@ -179,7 +182,8 @@ fn spawn_street_furniture(
                     // only some lamps cast light: a hundred point lights would
                     // cost more than they add
                     index += 1;
-                    if index % 4 == 0 {
+                    if index % 6 == 0 && lit < MAX_LAMP_LIGHTS {
+                        lit += 1;
                         commands.spawn((
                             PointLight {
                                 intensity: 900_000.0,
@@ -499,6 +503,106 @@ pub fn spawn_shards(commands: &mut Commands, art: &Art, positions: &[Vec3]) {
 
 /// Ground, pavements and buildings for one seed. Called at startup and again on
 /// every new run.
+/// One recognisable thing per district, so you can tell where you are from the
+/// street and navigate by silhouette instead of by minimap.
+fn spawn_landmark(
+    commands: &mut Commands,
+    art: &Art,
+    district: crate::district::District,
+    x: f32,
+    z: f32,
+    buildings: &mut Vec<(f32, f32, f32, f32)>,
+) {
+    use crate::district::District;
+
+    let mut block = |commands: &mut Commands,
+                     material: &Handle<StandardMaterial>,
+                     offset: Vec3,
+                     size: Vec3,
+                     buildings: &mut Vec<(f32, f32, f32, f32)>| {
+        commands.spawn((
+            Mesh3d(art.cube.clone()),
+            MeshMaterial3d(material.clone()),
+            Transform::from_xyz(x + offset.x, size.y * 0.5, z + offset.z)
+                .with_scale(Vec3::new(size.x, size.y, size.z)),
+            Obstacle {
+                half: Vec3::new(size.x * 0.5, size.y * 0.5, size.z * 0.5),
+            },
+            CityEntity,
+        ));
+        buildings.push((x + offset.x, z + offset.z, size.x * 0.5, size.z * 0.5));
+    };
+
+    match district {
+        // Shaniwar Wada: a walled compound with corner towers and a low palace.
+        District::OldCity => {
+            let wall = 8.0;
+            let span = 20.0;
+            let thickness = 1.6;
+            block(commands, &art.stone, Vec3::new(0.0, 0.0, -span * 0.5), Vec3::new(span, wall, thickness), buildings);
+            block(commands, &art.stone, Vec3::new(0.0, 0.0, span * 0.5), Vec3::new(span, wall, thickness), buildings);
+            block(commands, &art.stone, Vec3::new(-span * 0.5, 0.0, 0.0), Vec3::new(thickness, wall, span), buildings);
+            block(commands, &art.stone, Vec3::new(span * 0.5, 0.0, 0.0), Vec3::new(thickness, wall, span), buildings);
+
+            for (sx, sz) in [(-1.0, -1.0), (-1.0, 1.0), (1.0, -1.0), (1.0, 1.0)] {
+                block(
+                    commands,
+                    &art.stone,
+                    Vec3::new(sx * span * 0.5, 0.0, sz * span * 0.5),
+                    Vec3::new(4.0, 13.0, 4.0),
+                    buildings,
+                );
+            }
+
+            block(commands, &art.brick, Vec3::ZERO, Vec3::new(11.0, 7.0, 9.0), buildings);
+        }
+
+        // FC Road: the tallest thing in the city, with a lit crown.
+        District::FcRoad => {
+            block(commands, &art.glass, Vec3::ZERO, Vec3::new(9.0, 46.0, 9.0), buildings);
+            block(commands, &art.lamp_glass, Vec3::new(0.0, 0.0, 0.0), Vec3::new(10.0, 2.0, 10.0), buildings);
+            // the crown sits on top of the tower, so it is placed by height
+            commands.spawn((
+                Mesh3d(art.cube.clone()),
+                MeshMaterial3d(art.lamp_glass.clone()),
+                Transform::from_xyz(x, 48.0, z).with_scale(Vec3::new(11.0, 3.0, 11.0)),
+                CityEntity,
+            ));
+            for (sx, sz, w) in [(-1.0, 0.0, 5.0), (1.0, 0.0, 4.0), (0.0, 1.0, 4.5)] {
+                block(
+                    commands,
+                    &art.concrete,
+                    Vec3::new(sx * 13.0, 0.0, sz * 13.0),
+                    Vec3::new(w, 12.0, w),
+                    buildings,
+                );
+            }
+        }
+
+        // Koregaon Park: a low pavilion in a stand of trees.
+        District::KoregaonPark => {
+            block(commands, &art.stone, Vec3::ZERO, Vec3::new(8.0, 4.5, 8.0), buildings);
+            for step in 0..10 {
+                let angle = step as f32 / 10.0 * std::f32::consts::TAU;
+                let tx = x + angle.cos() * 14.0;
+                let tz = z + angle.sin() * 14.0;
+                commands.spawn((
+                    Mesh3d(art.trunk_mesh.clone()),
+                    MeshMaterial3d(art.bark.clone()),
+                    Transform::from_xyz(tx, 1.5, tz).with_scale(Vec3::new(0.4, 3.0, 0.4)),
+                    CityEntity,
+                ));
+                commands.spawn((
+                    Mesh3d(art.canopy_mesh.clone()),
+                    MeshMaterial3d(art.leaves.clone()),
+                    Transform::from_xyz(tx, 4.2, tz).with_scale(Vec3::new(4.2, 3.2, 4.2)),
+                    CityEntity,
+                ));
+            }
+        }
+    }
+}
+
 pub fn spawn_city(commands: &mut Commands, art: &Art, seed: u64) -> Vec<(f32, f32, f32, f32)> {
     let mut rng = Rng(seed);
     let mut buildings: Vec<(f32, f32, f32, f32)> = Vec::new();
@@ -525,17 +629,35 @@ pub fn spawn_city(commands: &mut Commands, art: &Art, seed: u64) -> Vec<(f32, f3
                 CityEntity,
             ));
 
-            let count = if rng.next() < 0.45 { 3 } else { 2 };
+            let district = crate::district::District::at(gx, gz);
+
+            // the middle block of each district holds its landmark
+            let is_landmark = gx % BLOCKS_PER_DISTRICT == 2 && gz % BLOCKS_PER_DISTRICT == 2;
+            if is_landmark {
+                spawn_landmark(commands, art, district, centre_x, centre_z, &mut buildings);
+                continue;
+            }
+
+            // parks and setbacks: some blocks are deliberately left open
+            if rng.next() < district.emptiness() {
+                continue;
+            }
+
+            let count = if rng.next() < district.density() { 3 } else { 2 };
+            let (low, high) = district.heights();
+            let palette = district.palette();
+
             for _ in 0..count {
                 let width = rng.range(5.0, 9.0);
                 let depth = rng.range(5.0, 9.0);
-                let height = rng.range(7.0, 30.0);
+                let height = rng.range(low, high);
                 let offset = BLOCK * 0.5 - 4.5;
 
                 let x = centre_x + rng.range(-offset, offset);
                 let z = centre_z + rng.range(-offset, offset);
 
-                let material = match (rng.next() * 4.0) as i32 {
+                let slot = palette[(rng.next() * 4.0) as usize % 4];
+                let material = match slot {
                     0 => art.concrete.clone(),
                     1 => art.brick.clone(),
                     2 => art.glass.clone(),

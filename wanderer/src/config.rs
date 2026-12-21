@@ -78,17 +78,28 @@ pub const COP_TURN: f32 = 2.4;
 pub const COP_CATCH: f32 = 3.2;
 
 // ---- the city
-pub const BLOCKS_PER_SIDE: i32 = 5;
+pub const BLOCKS_PER_SIDE: i32 = 15;
 pub const BLOCK: f32 = 22.0;
 pub const ROAD: f32 = 9.0;
 pub const PITCH: f32 = BLOCK + ROAD;
-pub const WORLD_HALF: f32 = 86.0;
+pub const WORLD_HALF: f32 = 232.5;
 /// Big enough that the ground meets the horizon instead of ending in a line.
-pub const GROUND_SIZE: f32 = 460.0;
+pub const GROUND_SIZE: f32 = 480.0;
 pub const SEED: u64 = 0x9E37_79B9_7F4A_7C15;
 
 // ---- road centre lines, used by cop navigation
-pub const ROAD_LINES: [f32; 6] = [-77.0, -46.5, -15.5, 15.5, 46.5, 77.0];
+/// Road centre lines, 16 of them for a 15-block grid. Symmetric about zero, so
+/// every system that indexes this (shards, police waypoints, lamps, paint) keeps
+/// working unchanged.
+pub const ROAD_LINES: [f32; 16] = [
+    -232.5, -201.5, -170.5, -139.5, -108.5, -77.5, -46.5, -15.5, 15.5, 46.5, 77.5, 108.5, 139.5,
+    170.5, 201.5, 232.5,
+];
+/// Blocks along one axis in each direction, so a district is 5 blocks wide.
+pub const BLOCKS_PER_DISTRICT: i32 = 5;
+/// Hard cap on street lamps that actually cast light. The world is 15x15 blocks
+/// now; one light per lamp would be hundreds.
+pub const MAX_LAMP_LIGHTS: i32 = 40;
 
 // ---- the mission
 pub const MISSION_TIME: f32 = 150.0;
