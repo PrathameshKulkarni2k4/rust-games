@@ -388,6 +388,72 @@ mod tests {
         assert_eq!(body.velocity_y, 0.0);
     }
 
+    /// Fuzz: drive the body with random input for ten thousand ticks and assert
+    /// it never leaves the world, never produces a NaN, and never exceeds its own
+    /// top speed. This is the test that catches combinations nobody thought to
+    /// try - a key held through a jump while turning, and so on.
+    #[test]
+    fn random_input_never_breaks_the_body() {
+        let mut app = test_app();
+        app.add_systems(FixedUpdate, walk);
+
+        // xorshift, so a failure is reproducible from the seed alone
+        let mut seed: u32 = 0x9E37_79B9;
+        let mut next = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            seed
+        };
+
+        let keys = [
+            KeyCode::KeyW,
+            KeyCode::KeyA,
+            KeyCode::KeyS,
+            KeyCode::KeyD,
+            KeyCode::ShiftLeft,
+            KeyCode::Space,
+        ];
+
+        for tick in 0..10_000 {
+            {
+                let mut input = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+                for key in keys {
+                    if next() % 4 == 0 {
+                        input.press(key);
+                    } else {
+                        input.release(key);
+                    }
+                }
+            }
+
+            step(&mut app);
+
+            let body = player(&mut app);
+            let at = position(&mut app);
+
+            assert!(
+                at.is_finite() && body.velocity.is_finite() && body.velocity_y.is_finite(),
+                "non-finite state at tick {tick}: {at:?} {:?}",
+                body.velocity
+            );
+            assert!(
+                at.x.abs() <= WORLD_HALF + 0.01 && at.z.abs() <= WORLD_HALF + 0.01,
+                "left the world at tick {tick}: {at:?}"
+            );
+            assert!(
+                body.velocity.length() <= RUN_SPEED * 1.5,
+                "speed {} at tick {tick} exceeds anything the body can do",
+                body.velocity.length()
+            );
+            assert!(
+                at.y >= PLAYER_HEIGHT * 0.5 - 0.01,
+                "fell through the floor at tick {tick}: y = {}",
+                at.y
+            );
+        }
+    }
+
     /// The body must remember where it was, or rendering cannot interpolate and
     /// everything stutters at frame rates above the fixed tick.
     #[test]
