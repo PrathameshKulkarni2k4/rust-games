@@ -86,158 +86,118 @@ impl Rng {
     }
 }
 
-/// Five shard positions on road intersections, picked from the run's seed so no
-/// two runs are the same hunt.
+/// Five shard positions along the roads, picked from the run's seed so no two
+/// runs are the same hunt.
+///
+/// The shards used to sit on grid intersections. There is no grid any more, so
+/// they sit on the roads themselves - which is also where you would actually
+/// find something dropped.
 pub fn shard_positions(seed: u64) -> Vec<Vec3> {
+    use crate::peth::{road_network, SECONDARY};
+
     let mut rng = Rng(seed.wrapping_mul(31).wrapping_add(7));
+    let roads: Vec<_> = road_network()
+        .into_iter()
+        .filter(|road| road.width >= SECONDARY && road.length() > 20.0)
+        .collect();
+
     let mut chosen: Vec<Vec3> = Vec::new();
-    let lines = ROAD_LINES.len() as f32;
+    if roads.is_empty() {
+        return chosen;
+    }
 
     let mut guard = 0;
-    while chosen.len() < MAX_SHARDS && guard < 400 {
+    while chosen.len() < MAX_SHARDS && guard < 600 {
         guard += 1;
-        let x = ROAD_LINES[(rng.next() * lines) as usize % ROAD_LINES.len()];
-        let z = ROAD_LINES[(rng.next() * lines) as usize % ROAD_LINES.len()];
-        let candidate = Vec3::new(x, 1.0, z);
+        let road = roads[(rng.next() * roads.len() as f32) as usize % roads.len()];
+        let along = road.from.lerp(road.to, 0.15 + rng.next() * 0.7);
+        let candidate = Vec3::new(along.x, 1.0, along.y);
 
-        // keep them spread out, so the hunt covers the map
-        if chosen.iter().any(|other| other.distance(candidate) < 34.0) {
+        // keep them spread out, so the hunt covers the city
+        if chosen.iter().any(|other| other.distance(candidate) < 45.0) {
             continue;
         }
         chosen.push(candidate);
     }
 
+    // never hand back fewer than the run needs
     let mut step = 0;
-    while chosen.len() < MAX_SHARDS {
-        let x = ROAD_LINES[step % ROAD_LINES.len()];
-        let z = ROAD_LINES[(step * 2 + 1) % ROAD_LINES.len()];
-        chosen.push(Vec3::new(x, 1.0, z));
+    while chosen.len() < MAX_SHARDS && step < roads.len() * 4 {
+        let road = roads[step % roads.len()];
+        let along = road.from.lerp(road.to, 0.3 + 0.1 * (step % 5) as f32);
+        chosen.push(Vec3::new(along.x, 1.0, along.y));
         step += 1;
     }
 
     chosen
 }
 
-/// Street lamps and trees. Small props, but they give the streets scale: without
-/// them the buildings have no reference height and the city reads as flat.
+/// Street lamps along the roads, offset onto the pavement.
 fn spawn_street_furniture(
     commands: &mut Commands,
     art: &Art,
-    buildings: &[(f32, f32, f32, f32)],
+    _buildings: &[(f32, f32, f32, f32)],
     pole_mesh: &Handle<Mesh>,
     head_mesh: &Handle<Mesh>,
-    trunk_mesh: &Handle<Mesh>,
-    canopy_mesh: &Handle<Mesh>,
+    _trunk_mesh: &Handle<Mesh>,
+    _canopy_mesh: &Handle<Mesh>,
 ) {
-    // A lamp belongs on the pavement beside a road, never on the road itself.
-    // The old spacing put them on the perpendicular road centre lines, which is
-    // why one stood in the middle of the street.
-    // never inside a building footprint
-    let clear_of_buildings = |x: f32, z: f32| -> bool {
-        buildings.iter().all(|(bx, bz, hw, hd)| {
-            (x - bx).abs() > hw + 1.4 || (z - bz).abs() > hd + 1.4
-        })
-    };
-
-    let edge = (BLOCKS_PER_SIDE as f32 - 1.0) / 2.0 * PITCH;
-    let on_pavement = |x: f32, z: f32| -> bool {
-        let block_x = (x / PITCH).round() * PITCH;
-        let block_z = (z / PITCH).round() * PITCH;
-        // there must actually be a block there: past the last one is bare ground
-        block_x.abs() <= edge + 0.1
-            && block_z.abs() <= edge + 0.1
-            && (x - block_x).abs() <= BLOCK * 0.5
-            && (z - block_z).abs() <= BLOCK * 0.5
-    };
-
-    let mut index = 0;
     let mut lit = 0;
+    let mut index = 0;
 
-    for line in ROAD_LINES.iter() {
-        // step along the block centres, so lamps sit between intersections
-        // every other block only: the grid is three times bigger than it was, and
-        // a lamp on every block would be four thousand entities
-        for step in (0..BLOCKS_PER_SIDE).step_by(2) {
-            let along = (step as f32 - (BLOCKS_PER_SIDE as f32 - 1.0) / 2.0) * PITCH;
-
-            for side in [-6.4f32, 6.4] {
-                for (x, z) in [(*line + side, along), (along, *line + side)] {
-                    if !on_pavement(x, z) || !clear_of_buildings(x, z) {
-                        continue;
-                    }
-
-                    commands.spawn((
-                        Mesh3d(pole_mesh.clone()),
-                        MeshMaterial3d(art.lamp_metal.clone()),
-                        Transform::from_xyz(x, 2.0, z).with_scale(Vec3::new(0.16, 4.0, 0.16)),
-                        CityEntity,
-                    ));
-                    commands.spawn((
-                        Mesh3d(head_mesh.clone()),
-                        MeshMaterial3d(art.lamp_glass.clone()),
-                        Transform::from_xyz(x, 4.15, z).with_scale(Vec3::new(0.34, 0.3, 0.34)),
-                        CityEntity,
-                    ));
-
-                    // only some lamps cast light: a hundred point lights would
-                    // cost more than they add
-                    index += 1;
-                    if index % 6 == 0 && lit < MAX_LAMP_LIGHTS {
-                        lit += 1;
-                        commands.spawn((
-                            PointLight {
-                                intensity: 900_000.0,
-                                range: 30.0,
-                                ..default()
-                            },
-                            Transform::from_xyz(x, 3.8, z),
-                            CityEntity,
-                        ));
-                    }
-                }
-            }
+    for road in crate::peth::road_network() {
+        if road.width < crate::peth::SECONDARY {
+            continue;
         }
-    }
 
-    let half = (BLOCKS_PER_SIDE - 1) as f32 / 2.0;
-    let inset = BLOCK * 0.5 - 2.6;
+        let length = road.length();
+        if length < 6.0 {
+            continue;
+        }
+        let direction = (road.to - road.from) / length;
+        let side = Vec2::new(-direction.y, direction.x);
+        let spacing = 24.0;
+        let count = (length / spacing) as i32;
 
-    for gx in 0..BLOCKS_PER_SIDE {
-        for gz in 0..BLOCKS_PER_SIDE {
-            let centre_x = (gx as f32 - half) * PITCH;
-            let centre_z = (gz as f32 - half) * PITCH;
+        for step in 0..count {
+            let along = road.from + direction * (step as f32 * spacing + spacing * 0.5);
+            let hand = if step % 2 == 0 { 1.0 } else { -1.0 };
+            let at = along + side * hand * (road.width * 0.5 + 1.3);
 
-            let mut planted = 0;
-            for (dx, dz) in [(-inset, -inset), (inset, -inset), (-inset, inset), (inset, inset)] {
-                if planted >= 2 {
-                    break;
-                }
-                let x = centre_x + dx;
-                let z = centre_z + dz;
-                if !clear_of_buildings(x, z) {
-                    continue;
-                }
+            if at.x.abs() > WORLD_HALF - 4.0 || at.y.abs() > WORLD_HALF - 4.0 {
+                continue;
+            }
 
+            commands.spawn((
+                Mesh3d(pole_mesh.clone()),
+                MeshMaterial3d(art.lamp_metal.clone()),
+                Transform::from_xyz(at.x, 2.0, at.y).with_scale(Vec3::new(0.16, 4.0, 0.16)),
+                CityEntity,
+            ));
+            commands.spawn((
+                Mesh3d(head_mesh.clone()),
+                MeshMaterial3d(art.lamp_glass.clone()),
+                Transform::from_xyz(at.x, 4.15, at.y).with_scale(Vec3::new(0.34, 0.3, 0.34)),
+                CityEntity,
+            ));
+
+            index += 1;
+            if index % 5 == 0 && lit < MAX_LAMP_LIGHTS {
+                lit += 1;
                 commands.spawn((
-                    Mesh3d(trunk_mesh.clone()),
-                    MeshMaterial3d(art.bark.clone()),
-                    Transform::from_xyz(x, 1.1, z).with_scale(Vec3::new(0.3, 2.2, 0.3)),
+                    PointLight {
+                        intensity: 900_000.0,
+                        range: 30.0,
+                        ..default()
+                    },
+                    Transform::from_xyz(at.x, 3.8, at.y),
                     CityEntity,
                 ));
-                commands.spawn((
-                    Mesh3d(canopy_mesh.clone()),
-                    MeshMaterial3d(art.leaves.clone()),
-                    Transform::from_xyz(x, 2.9, z).with_scale(Vec3::new(2.4, 2.0, 2.4)),
-                    CityEntity,
-                ));
-                planted += 1;
             }
         }
     }
 }
 
-/// Builds the body. Fourteen primitives on real joints, positioned every frame by
-/// `character.rs`. Replace this with a glTF spawn when there is a rigged model.
 fn spawn_character(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
@@ -350,139 +310,100 @@ pub fn spawn_city_props(commands: &mut Commands, art: &Art, seed: u64) {
     );
 }
 
-/// People pacing the pavement beside a road. Strips, not loops: a block's ring is
-/// usually blocked by its own buildings, but the pavement next to a road is clear.
+/// People walking the edges of the roads. Strips, not loops: the pavement beside
+/// a road is clear by construction, a block's ring is not.
 fn spawn_pedestrians(
     commands: &mut Commands,
     art: &Art,
-    buildings: &[(f32, f32, f32, f32)],
+    _buildings: &[(f32, f32, f32, f32)],
     seed: u64,
 ) {
     let mut rng = Rng(seed ^ 0x51ED_2701);
-    let half = (BLOCKS_PER_SIDE - 1) as f32 / 2.0;
-    let offset = 6.4;
-    let reach = 8.0;
     let mut placed = 0;
 
-    let clear = |x: f32, z: f32| -> bool {
-        buildings
-            .iter()
-            .all(|(bx, bz, hw, hd)| (x - bx).abs() > hw + 0.7 || (z - bz).abs() > hd + 0.7)
-    };
-
-    for gx in 0..BLOCKS_PER_SIDE {
-        for gz in 0..BLOCKS_PER_SIDE {
-            if placed >= MAX_PEDS {
-                break;
-            }
-            let centre_x = (gx as f32 - half) * PITCH;
-            let centre_z = (gz as f32 - half) * PITCH;
-
-            // four pavement points around the block, one per side
-            let sides = [
-                (centre_x + offset, centre_z, Vec3::Z),
-                (centre_x - offset, centre_z, Vec3::Z),
-                (centre_x, centre_z + offset, Vec3::X),
-                (centre_x, centre_z - offset, Vec3::X),
-            ];
-
-            for (x, z, axis) in sides {
-                if placed >= MAX_PEDS {
-                    break;
-                }
-                if !clear(x, z) {
-                    continue;
-                }
-
-                let from = Vec3::new(x, 0.9, z) - axis * reach;
-                let to = Vec3::new(x, 0.9, z) + axis * reach;
-
-                // Sample the WHOLE strip, not just its ends. Checking only the two
-                // endpoints let a building in the middle of the path through, and
-                // pedestrians walked straight into it.
-                let mut blocked = false;
-                for step in 0..=6 {
-                    let t = step as f32 / 6.0;
-                    let point = from.lerp(to, t);
-                    if !clear(point.x, point.z) {
-                        blocked = true;
-                        break;
-                    }
-                }
-                if blocked {
-                    continue;
-                }
-
-                // With a real character model the pedestrian is just a position:
-                // model.rs attaches a scene to it and drives the walk cycle.
-                let visual = if crate::character::using_gltf_model() {
-                    Visibility::Hidden
-                } else {
-                    Visibility::Visible
-                };
-
-                if crate::character::using_gltf_model() {
-                    commands.spawn((
-                        Transform::from_xyz(x, 0.9, z),
-                        visual,
-                        CityEntity,
-                        crate::crowd::Pedestrian {
-                            from,
-                            to,
-                            t: rng.next(),
-                            direction: if rng.next() < 0.5 { 1.0 } else { -1.0 },
-                            speed: 1.3 + rng.next() * 0.9,
-                            panic: 0.0,
-                        },
-                    ));
-                    placed += 1;
-                    continue;
-                }
-
-                commands.spawn((
-                    Mesh3d(art.ped_mesh.clone()),
-                    MeshMaterial3d(art.ped_materials[(rng.next() * 3.0) as usize % 3].clone()),
-                    Transform::from_xyz(x, 0.9, z),
-                    Visibility::Visible,
-                    CityEntity,
-                    crate::crowd::Pedestrian {
-                        from,
-                        to,
-                        t: rng.next(),
-                        direction: if rng.next() < 0.5 { 1.0 } else { -1.0 },
-                        speed: 1.3 + rng.next() * 0.9,
-                        panic: 0.0,
-                    },
-                ));
-                placed += 1;
-            }
+    for road in crate::peth::road_network() {
+        if placed >= MAX_PEDS {
+            break;
         }
+        let length = road.length();
+        if length < 12.0 {
+            continue;
+        }
+
+        let direction = (road.to - road.from) / length;
+        let side = Vec2::new(-direction.y, direction.x);
+        let hand = if rng.next() < 0.5 { 1.0 } else { -1.0 };
+        let offset = side * hand * (road.width * 0.5 + 1.0);
+        let centre = road.centre() + offset;
+
+        let reach = (length * 0.3).min(9.0);
+        let from = Vec3::new(centre.x - direction.x * reach, 0.9, centre.y - direction.y * reach);
+        let to = Vec3::new(centre.x + direction.x * reach, 0.9, centre.y + direction.y * reach);
+
+        if from.x.abs() > WORLD_HALF || from.z.abs() > WORLD_HALF {
+            continue;
+        }
+        if to.x.abs() > WORLD_HALF || to.z.abs() > WORLD_HALF {
+            continue;
+        }
+
+        let visual = if crate::character::using_gltf_model() {
+            Visibility::Hidden
+        } else {
+            Visibility::Visible
+        };
+
+        let pedestrian = crate::crowd::Pedestrian {
+            from,
+            to,
+            t: rng.next(),
+            direction: if rng.next() < 0.5 { 1.0 } else { -1.0 },
+            speed: 1.1 + rng.next() * 0.8,
+            panic: 0.0,
+        };
+
+        if crate::character::using_gltf_model() {
+            commands.spawn((
+                Transform::from_xyz(centre.x, 0.9, centre.y),
+                visual,
+                CityEntity,
+                pedestrian,
+            ));
+        } else {
+            commands.spawn((
+                Mesh3d(art.ped_mesh.clone()),
+                MeshMaterial3d(art.ped_materials[(rng.next() * 3.0) as usize % 3].clone()),
+                Transform::from_xyz(centre.x, 0.9, centre.y),
+                visual,
+                CityEntity,
+                pedestrian,
+            ));
+        }
+        placed += 1;
     }
 }
 
-/// Dashed centre lines down every road. Cheap, and they do more for "this is a
-/// city" than any other single thing in the scene.
 fn spawn_road_paint(commands: &mut Commands, art: &Art) {
-    let step = 9.0;
-    let dashes = 12;
+    for road in crate::peth::road_network() {
+        if road.width < crate::peth::SECONDARY {
+            continue;
+        }
+        let length = road.length();
+        if length < 8.0 {
+            continue;
+        }
+        let direction = (road.to - road.from) / length;
+        let yaw = (road.to.x - road.from.x).atan2(road.to.y - road.from.y);
+        let dashes = (length / 9.0) as i32;
 
-    for line in ROAD_LINES.iter() {
-        for index in 0..dashes {
-            let offset = (index as f32 - (dashes as f32 - 1.0) / 2.0) * step;
-
-            // running north-south
+        for step in 0..dashes {
+            let along = road.from + direction * (step as f32 * 9.0 + 4.0);
             commands.spawn((
                 Mesh3d(art.cube.clone()),
                 MeshMaterial3d(art.paint.clone()),
-                Transform::from_xyz(*line, 0.015, offset).with_scale(Vec3::new(0.34, 0.01, 3.6)),
-                CityEntity,
-            ));
-
-            // running east-west
-            commands.spawn((
-                Mesh3d(art.cube.clone()),
-                MeshMaterial3d(art.paint.clone()),
-                Transform::from_xyz(offset, 0.015, *line).with_scale(Vec3::new(3.6, 0.01, 0.34)),
+                Transform::from_xyz(along.x, 0.09, along.y)
+                    .with_rotation(Quat::from_rotation_y(yaw))
+                    .with_scale(Vec3::new(0.28, 0.02, 3.2)),
                 CityEntity,
             ));
         }
@@ -503,106 +424,145 @@ pub fn spawn_shards(commands: &mut Commands, art: &Art, positions: &[Vec3]) {
 
 /// Ground, pavements and buildings for one seed. Called at startup and again on
 /// every new run.
-/// One recognisable thing per district, so you can tell where you are from the
-/// street and navigate by silhouette instead of by minimap.
-fn spawn_landmark(
+/// Builds one peth: its streets, its buildings, its landmarks.
+///
+/// Buildings go on a jittered 14 m lattice and are rejected where they land on a
+/// road or inside a landmark's footprint. That is what produces the irregular
+/// blocks the old city is made of - the lattice is only a scattering device, the
+/// roads decide the shape.
+fn spawn_peth(
     commands: &mut Commands,
     art: &Art,
-    district: crate::district::District,
-    x: f32,
-    z: f32,
+    peth: crate::peth::Peth,
+    rng: &mut Rng,
     buildings: &mut Vec<(f32, f32, f32, f32)>,
 ) {
-    use crate::district::District;
+    use crate::peth::{landmarks, local_roads, Peth};
 
-    let block = |commands: &mut Commands,
-                     material: &Handle<StandardMaterial>,
-                     offset: Vec3,
-                     size: Vec3,
-                     buildings: &mut Vec<(f32, f32, f32, f32)>| {
+    let centre = peth.centre();
+    let radius = peth.radius();
+    let roads = local_roads(peth);
+    let marks = landmarks(peth);
+
+    // ---- streets
+    for road in &roads {
+        let mid = road.centre();
+        let length = road.length();
+        if length < 0.5 {
+            continue;
+        }
+        let yaw = (road.to.x - road.from.x).atan2(road.to.y - road.from.y);
         commands.spawn((
             Mesh3d(art.cube.clone()),
-            MeshMaterial3d(material.clone()),
-            Transform::from_xyz(x + offset.x, size.y * 0.5, z + offset.z)
-                .with_scale(Vec3::new(size.x, size.y, size.z)),
-            Obstacle {
-                half: Vec3::new(size.x * 0.5, size.y * 0.5, size.z * 0.5),
-            },
+            MeshMaterial3d(art.asphalt.clone()),
+            Transform::from_xyz(mid.x, 0.04, mid.y)
+                .with_rotation(Quat::from_rotation_y(yaw))
+                .with_scale(Vec3::new(road.width, 0.08, length)),
             CityEntity,
         ));
-        buildings.push((x + offset.x, z + offset.z, size.x * 0.5, size.z * 0.5));
-    };
+    }
 
-    match district {
-        // Shaniwar Wada: a walled compound with corner towers and a low palace.
-        District::OldCity => {
-            let wall = 8.0;
-            let span = 20.0;
-            let thickness = 1.6;
-            block(commands, &art.stone, Vec3::new(0.0, 0.0, -span * 0.5), Vec3::new(span, wall, thickness), buildings);
-            block(commands, &art.stone, Vec3::new(0.0, 0.0, span * 0.5), Vec3::new(span, wall, thickness), buildings);
-            block(commands, &art.stone, Vec3::new(-span * 0.5, 0.0, 0.0), Vec3::new(thickness, wall, span), buildings);
-            block(commands, &art.stone, Vec3::new(span * 0.5, 0.0, 0.0), Vec3::new(thickness, wall, span), buildings);
+    // ---- buildings
+    let pitch = 14.0;
+    let steps = (radius / pitch).ceil() as i32;
+    let (low, high) = peth.heights();
 
-            for (sx, sz) in [(-1.0, -1.0), (-1.0, 1.0), (1.0, -1.0), (1.0, 1.0)] {
-                block(
-                    commands,
-                    &art.stone,
-                    Vec3::new(sx * span * 0.5, 0.0, sz * span * 0.5),
-                    Vec3::new(4.0, 13.0, 4.0),
-                    buildings,
-                );
+    for gx in -steps..=steps {
+        for gz in -steps..=steps {
+            let x = centre.x + gx as f32 * pitch + rng.range(-2.6, 2.6);
+            let z = centre.y + gz as f32 * pitch + rng.range(-2.6, 2.6);
+            let point = Vec2::new(x, z);
+
+            if point.distance(centre) > radius * 0.95 {
+                continue;
+            }
+            if roads.iter().any(|road| road.blocks(point, 2.4)) {
+                continue;
+            }
+            if marks
+                .iter()
+                .any(|mark| point.distance(centre + mark.offset) < mark.footprint)
+            {
+                continue;
+            }
+            if rng.next() > peth.density() {
+                continue;
             }
 
-            block(commands, &art.brick, Vec3::ZERO, Vec3::new(11.0, 7.0, 9.0), buildings);
-        }
+            let width = rng.range(4.0, 8.0);
+            let depth = rng.range(4.0, 8.0);
+            let height = rng.range(low, high);
+            let material = match (rng.next() * 4.0) as i32 {
+                0 => art.concrete.clone(),
+                1 => art.brick.clone(),
+                2 => art.glass.clone(),
+                _ => art.stone.clone(),
+            };
 
-        // FC Road: the tallest thing in the city, with a lit crown.
-        District::FcRoad => {
-            block(commands, &art.glass, Vec3::ZERO, Vec3::new(9.0, 46.0, 9.0), buildings);
-            block(commands, &art.lamp_glass, Vec3::new(0.0, 0.0, 0.0), Vec3::new(10.0, 2.0, 10.0), buildings);
-            // the crown sits on top of the tower, so it is placed by height
             commands.spawn((
                 Mesh3d(art.cube.clone()),
-                MeshMaterial3d(art.lamp_glass.clone()),
-                Transform::from_xyz(x, 48.0, z).with_scale(Vec3::new(11.0, 3.0, 11.0)),
+                MeshMaterial3d(material),
+                Transform::from_xyz(x, height * 0.5, z)
+                    .with_scale(Vec3::new(width, height, depth)),
+                Obstacle {
+                    half: Vec3::new(width * 0.5, height * 0.5, depth * 0.5),
+                },
                 CityEntity,
             ));
-            for (sx, sz, w) in [(-1.0, 0.0, 5.0), (1.0, 0.0, 4.0), (0.0, 1.0, 4.5)] {
-                block(
-                    commands,
-                    &art.concrete,
-                    Vec3::new(sx * 13.0, 0.0, sz * 13.0),
-                    Vec3::new(w, 12.0, w),
-                    buildings,
-                );
-            }
+            buildings.push((x, z, width * 0.5, depth * 0.5));
         }
+    }
 
-        // Koregaon Park: a low pavilion in a stand of trees.
-        District::KoregaonPark => {
-            block(commands, &art.stone, Vec3::ZERO, Vec3::new(8.0, 4.5, 8.0), buildings);
-            for step in 0..10 {
-                let angle = step as f32 / 10.0 * std::f32::consts::TAU;
-                let tx = x + angle.cos() * 14.0;
-                let tz = z + angle.sin() * 14.0;
+    // ---- landmarks
+    for mark in &marks {
+        let at = centre + mark.offset;
+        match mark.name {
+            // a small temple on a raised plinth, with a gold-topped spire and a
+            // deep courtyard in front of it
+            "Dagdusheth Ganpati" => {
+                let mut put = |offset: Vec3, size: Vec3, material: Handle<StandardMaterial>| {
+                    commands.spawn((
+                        Mesh3d(art.cube.clone()),
+                        MeshMaterial3d(material),
+                        Transform::from_xyz(at.x + offset.x, size.y * 0.5 + offset.y, at.y + offset.z)
+                            .with_scale(size),
+                        Obstacle {
+                            half: Vec3::new(size.x * 0.5, size.y * 0.5, size.z * 0.5),
+                        },
+                        CityEntity,
+                    ));
+                };
+
+                // plinth and steps
+                put(Vec3::ZERO, Vec3::new(16.0, 1.4, 16.0), art.stone.clone());
+                // sanctum
+                put(Vec3::new(0.0, 1.4, 0.0), Vec3::new(9.0, 6.0, 9.0), art.stone.clone());
+                // spire: three shrinking boxes read as a shikhara
+                put(Vec3::new(0.0, 7.4, 0.0), Vec3::new(7.0, 2.6, 7.0), art.brick.clone());
+                put(Vec3::new(0.0, 10.0, 0.0), Vec3::new(4.6, 2.2, 4.6), art.brick.clone());
+                put(Vec3::new(0.0, 12.2, 0.0), Vec3::new(2.4, 2.0, 2.4), art.lamp_glass.clone());
+                // the courtyard in front, so the temple is approached rather than
+                // stumbled upon
+                buildings.push((at.x, at.y + 12.0, 8.0, 6.0));
+            }
+            // a smaller red shrine
+            _ => {
                 commands.spawn((
-                    Mesh3d(art.trunk_mesh.clone()),
-                    MeshMaterial3d(art.bark.clone()),
-                    Transform::from_xyz(tx, 1.5, tz).with_scale(Vec3::new(0.4, 3.0, 0.4)),
+                    Mesh3d(art.cube.clone()),
+                    MeshMaterial3d(art.brick.clone()),
+                    Transform::from_xyz(at.x, 2.6, at.y).with_scale(Vec3::new(7.0, 5.2, 7.0)),
+                    Obstacle {
+                        half: Vec3::new(3.5, 2.6, 3.5),
+                    },
                     CityEntity,
                 ));
-                commands.spawn((
-                    Mesh3d(art.canopy_mesh.clone()),
-                    MeshMaterial3d(art.leaves.clone()),
-                    Transform::from_xyz(tx, 4.2, tz).with_scale(Vec3::new(4.2, 3.2, 4.2)),
-                    CityEntity,
-                ));
+                buildings.push((at.x, at.y, 3.5, 3.5));
             }
         }
     }
 }
 
+/// The city: the river on the west, then every peth.
 pub fn spawn_city(commands: &mut Commands, art: &Art, seed: u64) -> Vec<(f32, f32, f32, f32)> {
     let mut rng = Rng(seed);
     let mut buildings: Vec<(f32, f32, f32, f32)> = Vec::new();
@@ -614,69 +574,39 @@ pub fn spawn_city(commands: &mut Commands, art: &Art, seed: u64) -> Vec<(f32, f3
         CityEntity,
     ));
 
-    let half = (BLOCKS_PER_SIDE - 1) as f32 / 2.0;
+    // The Mutha runs along the west edge. Raviwar and Shaniwar Peth meet it in
+    // life, so the river is the city's boundary rather than scenery.
+    commands.spawn((
+        Mesh3d(art.cube.clone()),
+        MeshMaterial3d(art.car_glass.clone()),
+        Transform::from_xyz(-WORLD_HALF + 22.0, -0.1, 0.0)
+            .with_scale(Vec3::new(44.0, 0.3, GROUND_SIZE)),
+        CityEntity,
+    ));
 
-    for gx in 0..BLOCKS_PER_SIDE {
-        for gz in 0..BLOCKS_PER_SIDE {
-            let centre_x = (gx as f32 - half) * PITCH;
-            let centre_z = (gz as f32 - half) * PITCH;
-
-            commands.spawn((
-                Mesh3d(art.cube.clone()),
-                MeshMaterial3d(art.pavement.clone()),
-                Transform::from_xyz(centre_x, 0.0, centre_z)
-                    .with_scale(Vec3::new(BLOCK, 0.3, BLOCK)),
-                CityEntity,
-            ));
-
-            let district = crate::district::District::at(gx, gz);
-
-            // the middle block of each district holds its landmark
-            let is_landmark = gx % BLOCKS_PER_DISTRICT == 2 && gz % BLOCKS_PER_DISTRICT == 2;
-            if is_landmark {
-                spawn_landmark(commands, art, district, centre_x, centre_z, &mut buildings);
-                continue;
-            }
-
-            // parks and setbacks: some blocks are deliberately left open
-            if rng.next() < district.emptiness() {
-                continue;
-            }
-
-            let count = if rng.next() < district.density() { 3 } else { 2 };
-            let (low, high) = district.heights();
-            let palette = district.palette();
-
-            for _ in 0..count {
-                let width = rng.range(5.0, 9.0);
-                let depth = rng.range(5.0, 9.0);
-                let height = rng.range(low, high);
-                let offset = BLOCK * 0.5 - 4.5;
-
-                let x = centre_x + rng.range(-offset, offset);
-                let z = centre_z + rng.range(-offset, offset);
-
-                let slot = palette[(rng.next() * 4.0) as usize % 4];
-                let material = match slot {
-                    0 => art.concrete.clone(),
-                    1 => art.brick.clone(),
-                    2 => art.glass.clone(),
-                    _ => art.stone.clone(),
-                };
-
-                commands.spawn((
-                    Mesh3d(art.cube.clone()),
-                    MeshMaterial3d(material),
-                    Transform::from_xyz(x, height * 0.5, z)
-                        .with_scale(Vec3::new(width, height, depth)),
-                    Obstacle {
-                        half: Vec3::new(width * 0.5, height * 0.5, depth * 0.5),
-                    },
-                    CityEntity,
-                ));
-                buildings.push((x, z, width * 0.5, depth * 0.5));
-            }
+    // arterials from the fort, drawn once for the whole city
+    for road in crate::peth::road_network() {
+        if road.width < crate::peth::SECONDARY {
+            continue;
         }
+        let mid = road.centre();
+        let length = road.length();
+        if length < 0.5 {
+            continue;
+        }
+        let yaw = (road.to.x - road.from.x).atan2(road.to.y - road.from.y);
+        commands.spawn((
+            Mesh3d(art.cube.clone()),
+            MeshMaterial3d(art.asphalt.clone()),
+            Transform::from_xyz(mid.x, 0.03, mid.y)
+                .with_rotation(Quat::from_rotation_y(yaw))
+                .with_scale(Vec3::new(road.width, 0.06, length)),
+            CityEntity,
+        ));
+    }
+
+    for peth in crate::peth::Peth::all() {
+        spawn_peth(commands, art, peth, &mut rng, &mut buildings);
     }
 
     buildings
@@ -1089,17 +1019,26 @@ mod tests {
         }
     }
 
+    /// Shards must sit on a road, since there is no grid any more. A shard inside
+    /// a building or out in the river would be unreachable.
     #[test]
-    fn shards_sit_on_road_lines() {
+    fn shards_sit_on_a_road() {
+        use crate::peth::{road_network, SECONDARY};
+        let roads: Vec<_> = road_network()
+            .into_iter()
+            .filter(|road| road.width >= SECONDARY)
+            .collect();
+
         for seed in [SEED, 12345, 999] {
             for position in shard_positions(seed) {
+                let point = Vec2::new(position.x, position.z);
+                let nearest = roads
+                    .iter()
+                    .map(|road| road.distance_to(point))
+                    .fold(f32::MAX, f32::min);
                 assert!(
-                    ROAD_LINES.iter().any(|line| (position.x - *line).abs() < 0.01),
-                    "shard off the north-south roads"
-                );
-                assert!(
-                    ROAD_LINES.iter().any(|line| (position.z - *line).abs() < 0.01),
-                    "shard off the east-west roads"
+                    nearest < 1.0,
+                    "shard at {point:?} is {nearest} m from the nearest road"
                 );
             }
         }

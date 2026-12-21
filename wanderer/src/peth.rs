@@ -167,6 +167,60 @@ pub const ARTERIAL: f32 = 16.0;
 pub const SECONDARY: f32 = 9.0;
 pub const GALLI: f32 = 4.0;
 
+
+/// A landmark inside a peth: an offset from the peth centre and the space it
+/// needs kept clear of ordinary buildings.
+#[derive(Clone, Copy, Debug)]
+pub struct Landmark {
+    pub name: &'static str,
+    pub offset: Vec2,
+    pub footprint: f32,
+}
+
+/// The landmarks in each peth, at their real relative positions.
+pub fn landmarks(peth: Peth) -> Vec<Landmark> {
+    match peth {
+        // Dagdusheth Halwai Ganpati: a small temple, deep courtyard, right in the
+        // busiest peth. Tambdi Jogeshwari a few lanes away.
+        Peth::Budhwar => vec![
+            Landmark { name: "Dagdusheth Ganpati", offset: Vec2::new(0.0, -12.0), footprint: 15.0 },
+            Landmark { name: "Tambdi Jogeshwari", offset: Vec2::new(24.0, 18.0), footprint: 10.0 },
+        ],
+        _ => Vec::new(),
+    }
+}
+
+/// The streets inside one peth: two crossing secondaries and a scatter of gallis.
+/// Deliberately irregular - a peth laid out on a grid is not a peth.
+pub fn local_roads(peth: Peth) -> Vec<Road> {
+    let centre = peth.centre();
+    let radius = peth.radius();
+    let mut roads = Vec::new();
+
+    // two secondaries crossing the peth, at angles that differ per peth so no two
+    // neighbourhoods look stamped from the same mould
+    let skew = (peth as i32) as f32 * 0.7;
+    for step in 0..2 {
+        let angle = skew + step as f32 * 1.35;
+        let direction = Vec2::new(angle.cos(), angle.sin());
+        let from = centre - direction * radius;
+        let to = centre + direction * radius;
+        roads.push(Road::new(from, to, SECONDARY));
+    }
+
+    // gallis: short, at the golden angle, so no two run parallel
+    for step in 0..18 {
+        let angle = step as f32 * 2.399_963 + skew;
+        let inner = radius * (0.15 + (step as f32 * 0.37).sin().abs() * 0.3);
+        let outer = radius * (0.55 + (step as f32 * 0.61).cos().abs() * 0.4);
+        let from = centre + Vec2::new(angle.cos(), angle.sin()) * inner;
+        let to = centre + Vec2::new((angle + 0.8).cos(), (angle + 0.8).sin()) * outer;
+        roads.push(Road::new(from, to, GALLI));
+    }
+
+    roads
+}
+
 /// The whole network: arterials radiating from the fort, two rings, and lanes.
 pub fn road_network() -> Vec<Road> {
     let fort = Vec2::ZERO;
