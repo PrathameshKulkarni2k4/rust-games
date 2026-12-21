@@ -7,7 +7,6 @@
 
 use bevy::prelude::*;
 
-use crate::car::Car;
 use crate::config::*;
 use crate::player::Player;
 use crate::police::Cop;
@@ -32,6 +31,7 @@ pub enum DotKind {
 const DOT: f32 = 5.0;
 const PLAYER_DOT: f32 = 7.0;
 
+#[allow(deprecated)]
 pub fn setup_minimap(mut commands: Commands) {
     commands
         .spawn((

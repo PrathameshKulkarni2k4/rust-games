@@ -456,7 +456,7 @@ fn spawn_peth(
     rng: &mut Rng,
     buildings: &mut Vec<(f32, f32, f32, f32)>,
 ) {
-    use crate::peth::{landmarks, local_roads, Peth, SECONDARY};
+    use crate::peth::{landmarks, local_roads, SECONDARY};
 
     let centre = peth.centre();
     let radius = peth.radius();

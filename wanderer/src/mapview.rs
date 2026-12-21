@@ -128,6 +128,11 @@ pub fn setup_map(mut commands: Commands) {
 }
 
 /// M toggles the map; a click on the minimap opens it.
+///
+/// `Interaction` is deprecated in Bevy 0.20 in favour of the picking API. It still
+/// works, and migrating blind to an API I cannot compile-check is how the last
+/// four build breaks happened, so it stays for now.
+#[allow(deprecated)]
 pub fn toggle_map(
     keys: Res<ButtonInput<KeyCode>>,
     mut clicks: Query<&Interaction, (Changed<Interaction>, With<MinimapPanel>)>,
