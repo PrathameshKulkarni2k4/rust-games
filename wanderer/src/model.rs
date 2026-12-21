@@ -204,14 +204,15 @@ fn start_animation(
     for child in children.iter_descendants(ready.entity) {
         if let Ok(mut player) = players.get_mut(child) {
             player.play(play.start).repeat();
-            let marker = if play.is_player {
-                CharacterAnimator
+            // two different marker types cannot share one `if`/`else` binding,
+            // so the marker is inserted on its own
+            let mut entity = commands.entity(child);
+            entity.insert(AnimationGraphHandle(play.graph.clone()));
+            if play.is_player {
+                entity.insert(CharacterAnimator);
             } else {
-                CrowdAnimator
-            };
-            commands
-                .entity(child)
-                .insert((AnimationGraphHandle(play.graph.clone()), marker));
+                entity.insert(CrowdAnimator);
+            }
         }
     }
 }
