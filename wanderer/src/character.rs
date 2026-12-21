@@ -506,8 +506,8 @@ mod tests {
     /// not, the legs skate and the character floats.
     #[test]
     fn ik_round_trip_is_exact() {
-        for z in [-0.35, -0.2, -0.1, 0.0, 0.1, 0.2, 0.35] {
-            for y in [-0.93, -0.88, -0.82, -0.75, -0.68] {
+        for z in [-0.35f32, -0.2, -0.1, 0.0, 0.1, 0.2, 0.35] {
+            for y in [-0.93f32, -0.88, -0.82, -0.75, -0.68] {
                 // only targets the leg can actually reach; beyond that the solver
                 // is meant to clamp, which the next test covers
                 if (z * z + y * y).sqrt() > LEG - 0.01 {
