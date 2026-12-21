@@ -18,6 +18,21 @@ pub const JUMP_SPEED: f32 = 8.5;
 pub const GRAVITY: f32 = -24.0;
 /// How fast the body can pivot to face its movement, radians per second.
 pub const TURN_RATE: f32 = 9.0;
+
+// ---- movement feel, values taken from open-source character controllers
+/// How quickly the body reaches walking speed, m/s^2.
+pub const GROUND_ACCEL: f32 = 12.0;
+/// How quickly it slows to a stop, m/s^2. Lower than acceleration on purpose:
+/// stopping should feel like it costs something.
+pub const GROUND_FRICTION: f32 = 10.0;
+/// Steering while airborne is deliberately weak.
+pub const AIR_ACCEL: f32 = 4.0;
+/// Grace period to still jump after walking off a ledge, seconds.
+pub const COYOTE_TIME: f32 = 0.15;
+/// A jump pressed this long before landing still counts, seconds.
+pub const JUMP_BUFFER: f32 = 0.10;
+/// Releasing the jump key early scales the rise, for a variable-height jump.
+pub const JUMP_CUT: f32 = 0.45;
 pub const PLAYER_HALF: f32 = 0.45;
 pub const PLAYER_HEIGHT: f32 = 1.8;
 

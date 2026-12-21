@@ -125,6 +125,10 @@ pub fn enter_or_leave_car(
             let rotation = Quat::from_rotation_y(car.heading);
             let right = rotation * Vec3::X;
             player.translation = car_transform.translation + right * 2.4 + Vec3::Y * 0.6;
+            // the body keeps its own momentum now, so clear it on the way out
+            // rather than inheriting the car's speed
+            player.velocity = Vec3::ZERO;
+            player.velocity_y = 0.0;
             progress.message = String::from("Out of the car.");
         }
     }
