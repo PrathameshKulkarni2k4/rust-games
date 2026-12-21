@@ -209,7 +209,7 @@ pub fn local_roads(peth: Peth) -> Vec<Road> {
     }
 
     // gallis: short, at the golden angle, so no two run parallel
-    for step in 0..18 {
+    for step in 0..8 {
         let angle = step as f32 * 2.399_963 + skew;
         let inner = radius * (0.15 + (step as f32 * 0.37).sin().abs() * 0.3);
         let outer = radius * (0.55 + (step as f32 * 0.61).cos().abs() * 0.4);
