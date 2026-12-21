@@ -16,6 +16,8 @@ pub const WALK_SPEED: f32 = 1.4;
 pub const RUN_SPEED: f32 = 4.0;
 pub const JUMP_SPEED: f32 = 8.5;
 pub const GRAVITY: f32 = -24.0;
+/// How fast the body can pivot to face its movement, radians per second.
+pub const TURN_RATE: f32 = 9.0;
 pub const PLAYER_HALF: f32 = 0.45;
 pub const PLAYER_HEIGHT: f32 = 1.8;
 

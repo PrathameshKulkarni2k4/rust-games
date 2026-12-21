@@ -3,6 +3,7 @@
 //! your body sits low in frame.
 
 use bevy::input::mouse::AccumulatedMouseMotion;
+use bevy::window::{CursorGrabMode, CursorOptions};
 use bevy::prelude::*;
 
 use crate::car::Car;
@@ -32,6 +33,25 @@ impl Default for Look {
             yaw: 0.0,
             pitch: 0.0,
         }
+    }
+}
+
+/// Locks the pointer while playing, the way every third-person game does.
+///
+/// Without this the pointer drifts to the edge of the window and mouse motion
+/// stops arriving - which is why the view could not be turned while walking.
+/// `CursorOptions` is a component on the window entity in Bevy 0.20, not a field
+/// of `Window`.
+pub fn lock_cursor(state: Res<crate::ui::Progress>, mut cursors: Query<&mut CursorOptions>) {
+    let locked = state.state == crate::ui::RunState::Playing;
+
+    for mut options in &mut cursors {
+        options.grab_mode = if locked {
+            CursorGrabMode::Locked
+        } else {
+            CursorGrabMode::None
+        };
+        options.visible = !locked;
     }
 }
 
@@ -84,16 +104,18 @@ pub fn follow_camera(
             let Ok(player) = players.single() else {
                 return;
             };
-            // Over the shoulder: close, slightly right, looking at the chest.
-            let orbit = Vec3::new(
-                CAM_SHOULDER,
-                CAM_UP_TPP + look.pitch * 2.1,
-                CAM_BACK_TPP - look.pitch * 1.3,
-            );
-            let offset = Quat::from_rotation_y(look.yaw) * orbit;
+            // Yaw around global Y and pitch around local X, which is how the
+            // open-source third-person crates build it: the camera can never
+            // roll, and pitch is clamped so it cannot flip over the poles.
+            let rotation =
+                Quat::from_euler(EulerRot::YXZ, look.yaw, -look.pitch, 0.0);
+            let back = rotation * Vec3::Z * CAM_BACK_TPP;
+            let shoulder = rotation * Vec3::X * CAM_SHOULDER;
+            let focus = player.translation + Vec3::Y * CAM_FOCUS_HEIGHT;
+
             (
                 player.translation,
-                player.translation + offset,
+                focus + back + shoulder,
                 CAM_LAG_WALK,
             )
         }
@@ -118,7 +140,7 @@ pub fn follow_camera(
 
     let blend = (lag * time.delta_secs()).min(1.0);
     camera.translation = camera.translation.lerp(wanted, blend);
-    camera.look_at(focus + Vec3::Y * CAM_FOCUS_HEIGHT, Vec3::Y);
+    camera.look_at(focus + Vec3::Y * CAM_FOCUS_HEIGHT * 0.35, Vec3::Y);
 }
 
 /// Slide a point toward the body until it is outside every building.
@@ -160,7 +182,7 @@ pub struct CameraPlugin;
 impl Plugin for CameraPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Look>()
-            .add_systems(Update, look_input.before(follow_camera))
+            .add_systems(Update, (lock_cursor, look_input).before(follow_camera))
             .add_systems(Update, follow_camera.in_set(GameSet::Camera));
     }
 }

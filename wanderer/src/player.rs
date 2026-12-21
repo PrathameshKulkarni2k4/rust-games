@@ -69,8 +69,16 @@ pub fn walk(
     // camera can swing around and look at the side or the front of the character
     // without dragging the body round with it.
     if dir != Vec3::ZERO {
+        // Turn toward the movement direction at a limited rate rather than
+        // snapping. An instant turn makes strafing look like the model is being
+        // dragged round a corner; a real body pivots.
         let facing = transform.translation + dir;
-        transform.look_at(facing, Vec3::Y);
+        let target = Transform::from_translation(transform.translation)
+            .looking_at(facing, Vec3::Y)
+            .rotation;
+        transform.rotation = transform
+            .rotation
+            .rotate_towards(target, TURN_RATE * time.delta_secs());
     }
 
     if keys.just_pressed(KeyCode::Space) && player.grounded {
