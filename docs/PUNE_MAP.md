@@ -94,3 +94,41 @@ place navigable on foot.
 5. **River** — a band along the west edge, with the ground plane cut back.
 
 Steps 1 and 2 are in place. Steps 3–5 are the work that replaces the grid.
+
+## Getting real geometry: GeoLibre
+
+The Overpass API and `api.openstreetmap.org` are blocked from the environment
+this was built in, so the street network came from Google Maps routing (49
+walking routes, decoded and merged — see `budhwar_streets.rs`). That gives road
+centre lines but **no building footprints**.
+
+[GeoLibre](https://web.geolibre.app) closes that gap, and it has to be run from a
+browser rather than from here:
+
+1. Open <https://web.geolibre.app> and zoom to Budhwar Peth.
+2. **Add Data → Web services → OSM Downloader**.
+3. Choose the current map extent, tick **buildings** and **roads**, and download.
+   (Public Overpass is for bounded queries — keep the box tight.)
+4. **Layer actions → Export → GeoJSON** for each layer.
+5. Drop the two files in the repo and run:
+
+```
+python3 tools/osm_to_rust.py --buildings buildings.geojson --roads roads.geojson --write
+```
+
+That rewrites `wanderer/src/budhwar_buildings.rs` and `budhwar_streets.rs`. The
+converter uses the same projection, crop and scale as the existing street data,
+so the new geometry lands on top of what is already there.
+
+What each OSM layer gives us that we do not have yet:
+
+| OSM data | What it replaces |
+|---|---|
+| Building footprints | 520 invented rectangles → the real outlines, each fitted to a rectangle along its longest edge |
+| `building:levels` / `height` | guessed heights → real storey counts where mappers recorded them |
+| Road `highway` tag | a class guessed from how many routes used a segment → the actual road type |
+| Road `name` | nothing → street names, so the HUD can say which street you are on |
+
+GeoLibre can also extrude a polygon layer and **export it as glTF**, which would
+give real building masses as one model instead of thousands of boxes. Worth
+trying once the footprints are in.
