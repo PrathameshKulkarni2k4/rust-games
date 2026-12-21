@@ -4,6 +4,7 @@ use bevy::prelude::*;
 use bevy::time::Fixed;
 
 use crate::camera::Look;
+use crate::feedback::{hit, Feedback};
 use crate::config::*;
 use crate::shared::{on_foot, GameSet};
 use crate::ui::playing;
@@ -21,6 +22,8 @@ pub struct Player {
     pub jump_buffer: f32,
     /// The rise has already been cut short this jump.
     pub jump_cut_used: bool,
+    /// Downward speed at the moment of touchdown, consumed by the landing beat.
+    pub landing_impact: f32,
 }
 
 impl Default for Player {
@@ -31,6 +34,7 @@ impl Default for Player {
             coyote: 0.0,
             jump_buffer: 0.0,
             jump_cut_used: false,
+            landing_impact: 0.0,
             grounded: true,
         }
     }
@@ -148,6 +152,26 @@ pub fn walk(
     transform.translation.z = transform.translation.z.clamp(-WORLD_HALF, WORLD_HALF);
 }
 
+/// A short camera dip when the feet hit the ground, scaled by the drop.
+/// There is no landing clip in the pack, so the camera carries the beat.
+pub fn landing_beat(
+    mut players: Query<&mut Player>,
+    mut feedback: ResMut<Feedback>,
+) {
+    let Ok(mut player) = players.single_mut() else {
+        return;
+    };
+
+    let impact = player.landing_impact;
+    player.landing_impact = 0.0;
+
+    // a step down a kerb should not shake the screen
+    if impact > 3.0 {
+        let strength = ((impact - 3.0) * 0.012).min(0.10);
+        hit(&mut feedback, strength, 0.0);
+    }
+}
+
 pub fn apply_gravity(time: Res<Time<Fixed>>, mut players: Query<(&mut Transform, &mut Player)>) {
     let Ok((mut transform, mut player)) = players.single_mut() else {
         return;
@@ -158,6 +182,11 @@ pub fn apply_gravity(time: Res<Time<Fixed>>, mut players: Query<(&mut Transform,
 
     let floor = PLAYER_HEIGHT * 0.5;
     if transform.translation.y <= floor {
+        if !player.grounded {
+            // record the impact before it is wiped, so the camera can react to a
+            // landing in proportion to how hard it was
+            player.landing_impact = (-player.velocity_y).max(0.0);
+        }
         transform.translation.y = floor;
         player.velocity_y = 0.0;
         player.grounded = true;
@@ -175,6 +204,7 @@ impl Plugin for PlayerPlugin {
         .add_systems(
             FixedUpdate,
             apply_gravity.run_if(playing).in_set(GameSet::Movement),
-        );
+        )
+        .add_systems(Update, landing_beat.run_if(playing));
     }
 }

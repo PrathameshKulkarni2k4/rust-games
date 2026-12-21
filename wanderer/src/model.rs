@@ -220,124 +220,79 @@ fn start_animation(
 fn drive_animation(
     gait: Res<crate::character::Gait>,
     bodies: Query<&Player>,
-    // With<CharacterModel> matters: once the crowd exists there are 31 entities
-    // with PlayOnLoad, so single() would fail and the player would never leave
-    // its opening clip - a character sliding around in idle.
     pending: Query<&PlayOnLoad, With<CharacterModel>>,
     mut animators: Query<&mut AnimationPlayer, With<CharacterAnimator>>,
-    mut current: Local<Option<u8>>,
+    mut started: Local<bool>,
 ) {
     let Ok(play) = pending.single() else {
         return;
     };
-
+    let clips = play.clips;
     let speed = gait.speed;
     let grounded = bodies.single().map(|body| body.grounded).unwrap_or(true);
-    let clips = play.clips;
 
-    // 0 idle, 1 walk, 2 run, 3 run-jump, 4 standing jump
-    let wanted: u8 = if !grounded {
-        if speed > RUN_ABOVE {
-            3
-        } else {
-            4
-        }
-    } else if speed > RUN_ABOVE {
-        2
-    } else if speed > WALK_ABOVE {
-        1
+    // Blend weights rather than cutting between clips. A hard cut at a threshold
+    // pops: the body jumps pose mid-stride. Cross-fading over a speed band is how
+    // a character moves between gaits without the seam showing.
+    let (mut w_idle, mut w_walk, mut w_run, mut w_jump) = (0.0, 0.0, 0.0, 0.0);
+
+    if !grounded && clips.jump.is_some() {
+        w_jump = 1.0;
+    } else if speed <= WALK_ABOVE {
+        w_idle = 1.0;
+    } else if speed < WALK_REFERENCE_SPEED {
+        let t = (speed - WALK_ABOVE) / (WALK_REFERENCE_SPEED - WALK_ABOVE);
+        w_idle = 1.0 - t;
+        w_walk = t;
+    } else if speed < RUN_ABOVE {
+        w_walk = 1.0;
+    } else if speed < RUN_REFERENCE_SPEED {
+        let t = (speed - RUN_ABOVE) / (RUN_REFERENCE_SPEED - RUN_ABOVE);
+        w_walk = 1.0 - t;
+        w_run = t;
     } else {
-        0
-    };
+        w_run = 1.0;
+    }
 
-    // a real jump clip if the pack has one, otherwise the run cycle slowed down
-    let (index, rate) = match wanted {
-        3 => (
-            clips.jump.unwrap_or(clips.run),
-            if clips.jump.is_some() { 1.0 } else { RUN_JUMP_RATE },
-        ),
-        4 => (
-            clips.jump.unwrap_or(clips.run),
-            if clips.jump.is_some() { 1.0 } else { JUMP_RATE },
-        ),
-        2 => (
-            clips.run,
-            (speed / RUN_REFERENCE_SPEED).clamp(0.55, 1.9),
-        ),
-        1 => (
-            clips.walk,
-            (speed / WALK_REFERENCE_SPEED).clamp(0.55, 1.9),
-        ),
-        _ => (clips.idle, 1.0),
-    };
-
-    let changed = *current != Some(wanted);
+    // no jump clip in the pack: fall back to the run cycle in the air
+    if !grounded && clips.jump.is_none() {
+        w_run = 1.0;
+    }
 
     for mut player in &mut animators {
-        if changed {
-            // play() does NOT stop what is already running: without this, idle,
-            // walk and run all keep playing and blend together, which reads as a
-            // character stuck between walking and running.
-            player.stop_all();
-            player.play(index).repeat();
+        if !*started {
+            player.play(clips.idle).repeat();
+            player.play(clips.walk).repeat();
+            player.play(clips.run).repeat();
+            if let Some(jump) = clips.jump {
+                player.play(jump).repeat();
+            }
+            *started = true;
         }
-        if let Some(active) = player.animation_mut(index) {
-            active.set_speed(rate);
+
+        set(&mut player, clips.idle, w_idle, 1.0);
+        set(
+            &mut player,
+            clips.walk,
+            w_walk,
+            (speed / WALK_REFERENCE_SPEED).clamp(0.6, 1.8),
+        );
+        set(
+            &mut player,
+            clips.run,
+            w_run,
+            (speed / RUN_REFERENCE_SPEED).clamp(0.6, 1.8),
+        );
+        if let Some(jump) = clips.jump {
+            set(&mut player, jump, w_jump, 1.0);
         }
-    }
-
-    if changed {
-        *current = Some(wanted);
-    }
-}
-
-/// Gives every newly spawned pedestrian a real character from the pack.
-///
-/// Fires on `Added<Pedestrian>`, so it also covers a new run, where the crowd is
-/// respawned with the city.
-fn attach_crowd_models(
-    mut commands: Commands,
-    assets: Res<AssetServer>,
-    shared: Option<Res<SharedCharacter>>,
-    peds: Query<(Entity, &Transform), Added<Pedestrian>>,
-    mut counter: Local<usize>,
-) {
-    let Some(shared) = shared else {
-        return;
-    };
-
-    for (entity, transform) in &peds {
-        let path = CROWD_MODELS[*counter % CROWD_MODELS.len()];
-        *counter += 1;
-
-        commands
-            .spawn((
-                WorldAssetRoot(assets.load(GltfAssetLabel::Scene(0).from_asset(path))),
-                *transform,
-                Visibility::Visible,
-                FollowPedestrian(entity),
-                PlayOnLoad {
-                    graph: shared.graph.clone(),
-                    clips: shared.clips,
-                    // pedestrians are always walking; the strip logic moves them
-                    start: shared.clips.walk,
-                    is_player: false,
-                },
-            ))
-            .observe(start_animation);
     }
 }
 
-/// Each crowd scene rides on its pedestrian, feet on the ground.
-fn follow_pedestrians(
-    peds: Query<&Transform, With<Pedestrian>>,
-    mut models: Query<(&FollowPedestrian, &mut Transform), Without<Pedestrian>>,
-) {
-    for (follow, mut transform) in &mut models {
-        if let Ok(ped) = peds.get(follow.0) {
-            transform.translation = ped.translation - Vec3::Y * (PLAYER_HEIGHT * 0.5);
-            transform.rotation = ped.rotation * Quat::from_rotation_y(std::f32::consts::PI);
-        }
+/// Weight and playback rate for one clip, if it is active.
+fn set(player: &mut AnimationPlayer, index: AnimationNodeIndex, weight: f32, rate: f32) {
+    if let Some(active) = player.animation_mut(index) {
+        active.set_weight(weight).set_speed(rate);
     }
 }
 
