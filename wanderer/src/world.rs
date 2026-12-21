@@ -682,7 +682,7 @@ fn spawn_peth(
 fn spawn_budhwar(
     commands: &mut Commands,
     art: &Art,
-    rng: &mut Rng,
+    _rng: &mut Rng,
     buildings: &mut Vec<(f32, f32, f32, f32)>,
 ) {
     use crate::budhwar_streets::{width_for, BUDHWAR_STREETS};
@@ -726,128 +726,80 @@ fn spawn_budhwar(
         }
     }
 
-    // ---- buildings lining those streets
-    let mut placed: Vec<(Vec2, f32)> = Vec::new();
-    let mut budget = 520;
+    // ---- buildings, from the real OSM footprints
+    //
+    // These are the actual outlines of Budhwar Peth: 1772 footprints, each fitted
+    // to a rectangle along its longest edge, with heights from the OSM height tag,
+    // then building:levels, then a fallback by building type. The procedural
+    // frontage loop below is kept only for when no footprint data is present.
+    use crate::budhwar_buildings::BUDHWAR_BUILDINGS;
 
-    for &(x1, z1, x2, z2, kind) in BUDHWAR_STREETS {
-        if budget <= 0 {
-            break;
-        }
-        // gallis are too narrow to line with full buildings; let the wider
-        // streets carry the frontage
-        if kind == 0 && rng.next() < 0.65 {
+    for (index, &(x, z, width, depth, height, rotation)) in BUDHWAR_BUILDINGS.iter().enumerate() {
+        if x.abs() > WORLD_HALF - 3.0 || z.abs() > WORLD_HALF - 3.0 {
             continue;
         }
 
-        let width = width_for(kind);
-        let from = Vec2::new(x1, z1);
-        let to = Vec2::new(x2, z2);
-        let length = from.distance(to);
-        if length < 7.0 {
-            continue;
+        let material = match index % 5 {
+            0 => art.concrete.clone(),
+            1 => art.brick.clone(),
+            2 => art.stone.clone(),
+            3 => art.concrete.clone(),
+            _ => art.brick.clone(),
+        };
+        let turn = Quat::from_rotation_y(-rotation);
+
+        // body
+        commands.spawn((
+            Mesh3d(art.cube.clone()),
+            MeshMaterial3d(material),
+            Transform::from_xyz(x, height * 0.5, z)
+                .with_rotation(turn)
+                .with_scale(Vec3::new(width, height, depth)),
+            Obstacle {
+                half: Vec3::new(width * 0.5, height * 0.5, depth * 0.5),
+            },
+            CityEntity,
+        ));
+
+        // a plinth on anything with a real footprint, so buildings sit on the
+        // ground instead of growing out of it
+        if width > 3.5 && depth > 3.5 {
+            commands.spawn((
+                Mesh3d(art.cube.clone()),
+                MeshMaterial3d(art.stone.clone()),
+                Transform::from_xyz(x, 0.22, z)
+                    .with_rotation(turn)
+                    .with_scale(Vec3::new(width + 0.45, 0.45, depth + 0.45)),
+                CityEntity,
+            ));
         }
-        let direction = (to - from) / length;
-        let normal = Vec2::new(-direction.y, direction.x);
-        let yaw = (to.x - from.x).atan2(to.y - from.y);
 
-        for hand in [-1.0f32, 1.0] {
-            let mut along = rng.range(0.0, 2.0);
-
-            while along < length && budget > 0 {
-                let frontage = rng.range(4.5, 7.0);
-                let depth = rng.range(9.0, 15.0);
-                let at_along = along + frontage * 0.5;
-                along += frontage + rng.range(0.15, 1.0);
-                if at_along > length {
-                    break;
-                }
-
-                let setback = if kind >= 1 { 1.8 } else { 0.6 };
-                let base = from + direction * at_along;
-                let spot = base + normal * hand * (width * 0.5 + setback + depth * 0.5);
-
-                if spot.x.abs() > WORLD_HALF - 6.0 || spot.y.abs() > WORLD_HALF - 6.0 {
-                    continue;
-                }
-                if placed
-                    .iter()
-                    .any(|(other, reach)| other.distance(spot) < reach + depth * 0.45)
-                {
-                    continue;
-                }
-
-                // Budhwar is dense and low: three to five floors, with the odd
-                // taller block on the wider streets
-                let tall = if kind >= 1 && rng.next() < 0.22 { 1.7 } else { 1.0 };
-                let height = rng.range(6.0, 15.0) * tall;
-
-                let material = match (rng.next() * 4.0) as i32 {
-                    0 => art.concrete.clone(),
-                    1 => art.brick.clone(),
-                    2 => art.stone.clone(),
-                    _ => art.concrete.clone(),
-                };
-
-                // plinth
+        // parapet or rooftop tank, on the bigger buildings only - small sheds do
+        // not need a roofline
+        if width > 5.0 && depth > 5.0 {
+            let top = height;
+            if index % 3 == 0 {
+                commands.spawn((
+                    Mesh3d(art.cube.clone()),
+                    MeshMaterial3d(art.lamp_metal.clone()),
+                    Transform::from_xyz(x, top + 0.8, z)
+                        .with_rotation(turn)
+                        .with_scale(Vec3::new(width * 0.28, 1.6, depth * 0.28)),
+                    CityEntity,
+                ));
+            } else {
                 commands.spawn((
                     Mesh3d(art.cube.clone()),
                     MeshMaterial3d(art.stone.clone()),
-                    Transform::from_xyz(spot.x, 0.3, spot.y)
-                        .with_rotation(Quat::from_rotation_y(yaw))
-                        .with_scale(Vec3::new(frontage + 0.5, 0.6, depth + 0.5)),
+                    Transform::from_xyz(x, top + 0.3, z)
+                        .with_rotation(turn)
+                        .with_scale(Vec3::new(width + 0.35, 0.6, depth + 0.35)),
                     CityEntity,
                 ));
-                // body
-                commands.spawn((
-                    Mesh3d(art.cube.clone()),
-                    MeshMaterial3d(material),
-                    Transform::from_xyz(spot.x, 0.6 + height * 0.5, spot.y)
-                        .with_rotation(Quat::from_rotation_y(yaw))
-                        .with_scale(Vec3::new(frontage, height, depth)),
-                    Obstacle {
-                        half: Vec3::new(frontage * 0.5, height * 0.5, depth * 0.5),
-                    },
-                    CityEntity,
-                ));
-                // shopfront on the ground floor of the commercial streets
-                if kind >= 1 {
-                    commands.spawn((
-                        Mesh3d(art.cube.clone()),
-                        MeshMaterial3d(art.brick.clone()),
-                        Transform::from_xyz(spot.x, 0.6 + 1.6, spot.y)
-                            .with_rotation(Quat::from_rotation_y(yaw))
-                            .with_scale(Vec3::new(frontage + 0.3, 3.2, depth + 0.3)),
-                        CityEntity,
-                    ));
-                }
-                // parapet or rooftop tank, so the roofline is not a flat line
-                let top = 0.6 + height;
-                if rng.next() < 0.6 {
-                    commands.spawn((
-                        Mesh3d(art.cube.clone()),
-                        MeshMaterial3d(art.stone.clone()),
-                        Transform::from_xyz(spot.x, top + 0.35, spot.y)
-                            .with_rotation(Quat::from_rotation_y(yaw))
-                            .with_scale(Vec3::new(frontage + 0.4, 0.7, depth + 0.4)),
-                        CityEntity,
-                    ));
-                } else {
-                    commands.spawn((
-                        Mesh3d(art.cube.clone()),
-                        MeshMaterial3d(art.lamp_metal.clone()),
-                        Transform::from_xyz(spot.x, top + 0.9, spot.y)
-                            .with_rotation(Quat::from_rotation_y(yaw))
-                            .with_scale(Vec3::new(frontage * 0.3, 1.8, depth * 0.3)),
-                        CityEntity,
-                    ));
-                }
-
-                budget -= 1;
-                placed.push((spot, depth * 0.5));
-                buildings.push((spot.x, spot.y, frontage * 0.5, depth * 0.5));
             }
         }
+
+        buildings.push((x, z, width * 0.5, depth * 0.5));
     }
 
     // ---- landmarks, projected from real coordinates

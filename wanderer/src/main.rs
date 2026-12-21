@@ -28,6 +28,7 @@
 //!
 //! Run:  cargo run -p wanderer
 
+mod budhwar_buildings;
 mod budhwar_streets;
 mod camera;
 mod car;

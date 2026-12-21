@@ -49,6 +49,53 @@ def inside(x, y, limit=TARGET):
     return abs(x) <= limit and abs(y) <= limit
 
 
+def parse_length(value):
+    """OSM length tags are free text: "12", "12 m", "30-40m", "~9", "100'".
+
+    Returns metres, or None. A range takes the midpoint, because half a building
+    is better than a crash and better than a default.
+    """
+    if value is None:
+        return None
+    text = str(value).strip().lower()
+    if not text:
+        return None
+    feet = text.endswith("'") or text.endswith("ft")
+    text = text.replace("'", "").replace("ft", "").replace("m", "").replace("~", "").strip()
+
+    def number(part):
+        try:
+            return float(part)
+        except ValueError:
+            digits = "".join(c for c in part if c.isdigit() or c == ".")
+            try:
+                return float(digits)
+            except ValueError:
+                return None
+
+    if "-" in text:
+        parts = [p for p in text.split("-") if p.strip()]
+        values = [number(p) for p in parts]
+        values = [v for v in values if v is not None]
+        if not values:
+            return None
+        metres = sum(values) / len(values)
+    else:
+        metres = number(text)
+        if metres is None:
+            return None
+    return metres * 0.3048 if feet else metres
+
+
+# Fallback heights by building type, for the 96% of OSM buildings with no height.
+BUILDING_HEIGHT = {
+    "residential": 9.5, "apartments": 15.0, "house": 7.0, "detached": 7.0,
+    "commercial": 12.0, "retail": 9.0, "office": 16.0, "hotel": 18.0,
+    "temple": 8.0, "place_of_worship": 8.0, "school": 10.0, "college": 12.0,
+    "hospital": 15.0, "industrial": 8.0, "warehouse": 8.0, "garage": 3.0,
+    "garages": 3.0, "shed": 3.5, "hut": 3.0, "roof": 4.0, "yes": 9.0,
+}
+
 def rings(geometry):
     """Every ring of a Polygon or MultiPolygon, outer and inner."""
     kind = geometry.get("type")
@@ -105,15 +152,16 @@ def buildings_from(path):
     for feature in read_features(path):
         geometry = feature.get("geometry") or {}
         props = feature.get("properties") or {}
-        height = props.get("height") or props.get("building:height")
+        height = parse_length(props.get("height"))
         if height is None:
-            levels = props.get("building:levels")
-            try:
-                height = float(levels) * 3.2 if levels else None
-            except (TypeError, ValueError):
-                height = None
+            levels = parse_length(props.get("building:levels"))
+            if levels is not None:
+                height = levels * 3.2
         if height is None:
-            height = 9.0
+            kind = str(props.get("building", "yes")).lower()
+            height = BUILDING_HEIGHT.get(kind, 9.0)
+        # nothing in the peth is a skyscraper, and a bad tag should not make one
+        height = max(2.5, min(height, 45.0))
 
         for ring in rings(geometry):
             points = [project(c[0], c[1]) for c in ring]
@@ -157,7 +205,7 @@ def write_streets(rows, path):
         "pub const BUDHWAR_STREETS: &[(f32, f32, f32, f32, u8)] = &[",
     ]
     for x1, z1, x2, z2, kind in rows:
-        lines.append(f"    ({x1:8.1}, {z1:8.1}, {x2:8.1}, {z2:8.1}, {kind}),")
+        lines.append(f"    ({x1:8.1f}, {z1:8.1f}, {x2:8.1f}, {z2:8.1f}, {kind}),")
     lines += ["];", "", "/// Width in metres for each street class.",
               "pub fn width_for(kind: u8) -> f32 {", "    match kind {",
               "        2 => 11.0,", "        1 => 7.0,", "        _ => 3.6,", "    }", "}"]
@@ -177,7 +225,7 @@ def write_buildings(rows, path):
     ]
     for cx, cy, width, depth, height, angle in rows:
         lines.append(
-            f"    ({cx:8.1}, {cy:8.1}, {width:5.1}, {depth:5.1}, {height:5.1}, {angle:6.3}),"
+            f"    ({cx:8.1f}, {cy:8.1f}, {width:5.1f}, {depth:5.1f}, {height:5.1f}, {angle:6.3f}),"
         )
     lines += ["];"]
     open(path, "w").write("\n".join(lines) + "\n")
