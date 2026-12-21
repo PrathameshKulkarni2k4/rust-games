@@ -87,9 +87,17 @@ pub fn look_input(
     time: Res<Time>,
     motion: Res<AccumulatedMouseMotion>,
     keys: Res<ButtonInput<KeyCode>>,
+    state: Res<crate::ui::Progress>,
     mut look: ResMut<Look>,
 ) {
     const SENSITIVITY: f32 = 0.0038;
+
+    // Only while actually playing. On the title card and the pause menu the
+    // pointer is free, so every twitch of the mouse was spinning the camera
+    // round the character - the whole world whirling before the game started.
+    if state.state != crate::ui::RunState::Playing {
+        return;
+    }
 
     // Always, with no button held: the character faces wherever the mouse is
     // pointing, the way a browser third-person game works. The body follows
