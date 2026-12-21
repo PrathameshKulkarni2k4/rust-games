@@ -164,19 +164,23 @@ pub fn follow_camera(
             // instead of jittering between two answers every frame.
             let ideal_length = CAM_BACK_TPP;
             let blocked = arm_length(focus + shoulder, back, ideal_length, &obstacles, car_box);
-            let rate = if blocked < arm.length { 18.0 } else { 5.0 };
-            arm.length += (blocked - arm.length) * (rate * time.delta_secs()).min(1.0);
 
-            // Never let the arm collapse into the character. Shortening the arm to
-            // 0.9 m put the camera inside the model's head, and any small movement
-            // then read as violent shivering. When something is in the way, the
-            // camera rises over it instead of pushing through the body.
-            let shortfall = (CAM_MIN_ARM - arm.length).max(0.0);
-            let lift = Vec3::Y * shortfall * 0.9;
+            // Smooth the arm with a fixed TIME CONSTANT rather than a rate.
+            //
+            // The old code restored at 5/s and shortened at 18/s, which let the
+            // arm swing its whole range in about 0.2 s. As the character walked
+            // past a building the clearance test flipped between blocked and
+            // clear every few frames and the camera chased each flip - the
+            // character filling a third of the screen, then a sixth, then a
+            // third. That was the shivering, and it was never the character.
+            let time_constant = if blocked < arm.length { 0.06 } else { 0.35 };
+            let smoothing = 1.0 - (-time.delta_secs() / time_constant).exp();
+            arm.length += (blocked - arm.length) * smoothing;
+            arm.length = arm.length.clamp(CAM_MIN_ARM, CAM_BACK_TPP);
 
             (
                 rendered_position,
-                focus + shoulder + back * arm.length + lift,
+                focus + shoulder + back * arm.length,
                 CAM_LAG_WALK,
             )
         }
@@ -213,7 +217,7 @@ fn arm_length(
     obstacles: &Query<(&Transform, &Obstacle), (Without<Player>, Without<Car>, Without<ThirdPersonCamera>)>,
     extra: Option<(Vec3, Vec3)>,
 ) -> f32 {
-    const SAMPLES: usize = 8;
+    const SAMPLES: usize = 16;
     const PAD: f32 = 0.9;
 
     let mut boxes: Vec<(Vec3, Vec3)> = obstacles
@@ -235,7 +239,7 @@ fn arm_length(
     for step in 1..=SAMPLES {
         let t = step as f32 / SAMPLES as f32;
         if inside(focus + direction * max_length * t) {
-            return (max_length * (t - 1.0 / SAMPLES as f32)).max(0.9);
+            return (max_length * (t - 1.0 / SAMPLES as f32)).max(CAM_MIN_ARM);
         }
     }
 
