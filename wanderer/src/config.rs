@@ -20,6 +20,14 @@ pub const PLAYER_HALF: f32 = 0.45;
 pub const PLAYER_HEIGHT: f32 = 1.8;
 
 // ---- camera
+/// Over-the-shoulder rig, in the spirit of a mobile battle-royale TPP: close
+/// enough that you are playing the character rather than watching them.
+pub const CAM_BACK_TPP: f32 = 3.4;
+pub const CAM_UP_TPP: f32 = 1.85;
+/// How far to the right the camera sits, so the character is off-centre.
+pub const CAM_SHOULDER: f32 = 0.62;
+/// Height on the body the camera looks at: chest, not feet.
+pub const CAM_FOCUS_HEIGHT: f32 = 1.42;
 pub const CAM_OFFSET_WALK: Vec3 = Vec3::new(0.0, 5.2, 10.5);
 pub const CAM_LAG_WALK: f32 = 6.0;
 pub const CAM_BACK_DRIVE: f32 = 14.5;

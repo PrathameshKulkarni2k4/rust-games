@@ -84,11 +84,11 @@ pub fn follow_camera(
             let Ok(player) = players.single() else {
                 return;
             };
-            // orbit the player instead of sitting at one fixed offset
+            // Over the shoulder: close, slightly right, looking at the chest.
             let orbit = Vec3::new(
-                0.0,
-                CAM_OFFSET_WALK.y + look.pitch * 7.0,
-                CAM_OFFSET_WALK.z - look.pitch * 4.0,
+                CAM_SHOULDER,
+                CAM_UP_TPP + look.pitch * 2.1,
+                CAM_BACK_TPP - look.pitch * 1.3,
             );
             let offset = Quat::from_rotation_y(look.yaw) * orbit;
             (
@@ -118,7 +118,7 @@ pub fn follow_camera(
 
     let blend = (lag * time.delta_secs()).min(1.0);
     camera.translation = camera.translation.lerp(wanted, blend);
-    camera.look_at(focus + Vec3::Y * 1.2, Vec3::Y);
+    camera.look_at(focus + Vec3::Y * CAM_FOCUS_HEIGHT, Vec3::Y);
 }
 
 /// Slide a point toward the body until it is outside every building.

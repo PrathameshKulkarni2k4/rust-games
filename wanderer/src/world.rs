@@ -859,10 +859,20 @@ pub fn setup(
     // bright emissives from clipping to flat white.
     commands.spawn((
         Camera3d::default(),
+        // 60 degrees vertical is about 90 horizontal on a 16:9 window: the wider,
+        // slightly distorted look a close third-person camera needs. The default
+        // 45 is a film lens, and it made an over-the-shoulder rig feel cramped.
+        Projection::Perspective(PerspectiveProjection {
+            fov: 60f32.to_radians(),
+            ..default()
+        }),
         Bloom::NATURAL,
         Tonemapping::TonyMcMapface,
-        Transform::from_translation(PLAYER_START + CAM_OFFSET_WALK)
-            .looking_at(PLAYER_START, Vec3::Y),
+        Transform::from_translation(
+            PLAYER_START
+                + Vec3::new(CAM_SHOULDER, CAM_UP_TPP, CAM_BACK_TPP),
+        )
+        .looking_at(PLAYER_START + Vec3::Y * CAM_FOCUS_HEIGHT, Vec3::Y),
         ThirdPersonCamera,
     ));
 
