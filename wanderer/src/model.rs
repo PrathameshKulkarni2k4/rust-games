@@ -16,6 +16,7 @@ use bevy::prelude::*;
 use bevy::time::Fixed;
 use bevy::world_serialization::WorldInstanceReady;
 
+use crate::camera::Look;
 use crate::config::PLAYER_HEIGHT;
 use crate::crowd::Pedestrian;
 use crate::player::Player;
@@ -409,6 +410,55 @@ fn follow_pedestrians(
     }
 }
 
+/// Aim offset: the upper body turns toward where the camera is pointing while the
+/// legs keep doing whatever the movement says.
+///
+/// Unreal does this with an additive blend space driven by camera pitch and yaw.
+/// We have no additive clip, so the rotation is applied to the bones directly,
+/// after Bevy's animation system has written them - which is why this runs in
+/// PostUpdate after `AnimationSystems`. The rotation is re-applied from scratch
+/// every frame, so it never accumulates.
+///
+/// Weights are split up the spine so the neck does not crease: the same total
+/// turn spread over four joints reads as a person glancing, one joint reads as a
+/// broken neck.
+fn aim_upper_body(
+    look: Res<Look>,
+    bodies: Query<&Transform, (With<Player>, Without<AnimationTarget>)>,
+    mut bones: Query<(&Name, &mut Transform), (With<AnimationTarget>, Without<Player>)>,
+) {
+    const MAX_AIM: f32 = 1.1;
+    /// Bone name and how much of the turn it carries.
+    const CHAIN: &[(&str, f32)] = &[
+        ("Coluna", 0.30),
+        ("Peito", 0.28),
+        ("Pescoco", 0.22),
+        ("Cabeca", 0.20),
+    ];
+
+    let Ok(body) = bodies.single() else {
+        return;
+    };
+
+    let body_yaw = body.rotation.to_euler(EulerRot::YXZ).0;
+    let mut difference = body_yaw - look.yaw;
+    while difference > std::f32::consts::PI {
+        difference -= std::f32::consts::TAU;
+    }
+    while difference < -std::f32::consts::PI {
+        difference += std::f32::consts::TAU;
+    }
+
+    let aim = difference.clamp(-MAX_AIM, MAX_AIM);
+
+    for (name, mut transform) in &mut bones {
+        let Some((_, weight)) = CHAIN.iter().find(|(bone, _)| name.as_str() == *bone) else {
+            continue;
+        };
+        transform.rotate_local_y(aim * weight);
+    }
+}
+
 /// The model rides on the player entity every frame. glTF characters face +Z and
 /// our player faces -Z, hence the half turn. Hidden while driving.
 pub fn follow_player(
@@ -470,7 +520,12 @@ pub struct ModelPlugin;
 
 impl Plugin for ModelPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, start_load).add_systems(
+        app.add_systems(
+            PostUpdate,
+            aim_upper_body.after(bevy::app::AnimationSystems),
+        )
+        .add_systems(Startup, start_load)
+        .add_systems(
             Update,
             (
                 build_when_ready,
