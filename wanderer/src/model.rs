@@ -1,17 +1,17 @@
 //! A real character model.
 //!
-//! `assets/models/character.glb` holds a rigged Mixamo character with three
-//! animations — Idle, Walk, Run — merged from the FBX files the project was given.
-//! Everything here is behind the `gltf-model` feature so the default build never
-//! depends on Bevy's newer scene and animation-graph API:
+//! Drop any rigged humanoid `.glb` at `assets/models/character.glb` and run with
+//! `--features gltf-model`. Clips are found by NAME, not by index, so a pack that
+//! calls them idle/walk/run and one that calls them parado/andar/correr both work
+//! without touching this file.
 //!
-//!     cargo run -p wanderer --features gltf-model
-//!
-//! Movement, collision, the camera and the police are untouched: they only ever
-//! knew about the invisible player entity.
+//! Bevy 0.20 loads a glTF scene through `WorldAssetRoot` and signals completion
+//! with a `WorldInstanceReady` observer; animations go through an
+//! `AnimationGraph` plus an `AnimationGraphHandle` on the player.
 
 use std::path::{Path, PathBuf};
 
+use bevy::gltf::Gltf;
 use bevy::prelude::*;
 use bevy::world_serialization::WorldInstanceReady;
 
@@ -21,30 +21,36 @@ use crate::shared::{GameSet, Mode};
 
 pub const MODEL_PATH: &str = "models/character.glb";
 
-/// Speeds at which the animation changes, in metres per second.
+/// Speeds at which the gait changes, in metres per second.
 const WALK_ABOVE: f32 = 0.30;
-const RUN_ABOVE: f32 = 2.6;
-/// The speeds the walk and run clips were recorded at. Playback is scaled by the
-/// ratio of real speed to these, so the feet keep up.
+const RUN_ABOVE: f32 = 2.60;
 const WALK_REFERENCE_SPEED: f32 = 1.4;
 const RUN_REFERENCE_SPEED: f32 = 4.0;
-/// Playback rates for the airborne states. There is no jump clip in the file, so
-/// the run cycle is slowed down and the physics arc does the rest.
-const JUMP_RATE: f32 = 0.30;
-const RUN_JUMP_RATE: f32 = 0.55;
+const JUMP_RATE: f32 = 0.35;
+const RUN_JUMP_RATE: f32 = 0.60;
+
+/// Name fragments looked for in each pack, in order. Portuguese names included
+/// because several of the free CC0 packs use them.
+const IDLE_NAMES: &[&str] = &["idle", "parado", "stand"];
+const WALK_NAMES: &[&str] = &["walk", "andar", "caminh"];
+const RUN_NAMES: &[&str] = &["run", "correr", "corrida", "jog"];
+const JUMP_NAMES: &[&str] = &["jump", "pular", "salto"];
 
 #[derive(Component)]
 pub struct CharacterModel;
 
-/// Marks the entity inside the loaded scene that owns the `AnimationPlayer`.
 #[derive(Component)]
 struct CharacterAnimator;
 
-#[derive(Clone, Copy)]
+#[derive(Resource)]
+struct ModelLoading(Handle<Gltf>);
+
+#[derive(Clone, Copy, Debug)]
 struct Clips {
     idle: AnimationNodeIndex,
     walk: AnimationNodeIndex,
     run: AnimationNodeIndex,
+    jump: Option<AnimationNodeIndex>,
 }
 
 #[derive(Component)]
@@ -58,15 +64,11 @@ struct PlayOnLoad {
 /// This cannot just be `Path::new("assets/...")`: Bevy resolves `assets/` from
 /// CARGO_MANIFEST_DIR when the game is started through cargo, while a plain
 /// `std::fs` check uses the process working directory. Run from the workspace
-/// root, those two disagree - the model loaded, this returned false, and the
-/// game spawned the primitive figure as well, so two characters stood in the
-/// same spot. Every place Bevy might look is checked instead.
+/// root those disagree, the model loads and the check says it is missing, and the
+/// game spawns the primitive figure too - two characters in one spot.
 pub fn model_available() -> bool {
     let relative = "assets/models/character.glb";
-    let mut candidates = vec![
-        PathBuf::from(relative),
-        PathBuf::from("..").join(relative),
-    ];
+    let mut candidates = vec![PathBuf::from(relative), PathBuf::from("..").join(relative)];
 
     if let Ok(manifest) = std::env::var("CARGO_MANIFEST_DIR") {
         candidates.push(Path::new(&manifest).join(relative));
@@ -80,25 +82,66 @@ pub fn model_available() -> bool {
     candidates.iter().any(|path| path.exists())
 }
 
-/// Builds one graph holding all three clips and spawns the scene root.
-pub fn spawn_model(
+/// Finds a clip whose name contains any of the given fragments.
+fn find_clip(gltf: &Gltf, names: &[&str]) -> Option<Handle<AnimationClip>> {
+    for (name, handle) in &gltf.named_animations {
+        let lower = name.to_lowercase();
+        if names.iter().any(|wanted| lower.contains(wanted)) {
+            return Some(handle.clone());
+        }
+    }
+    None
+}
+
+fn start_load(mut commands: Commands, assets: Res<AssetServer>) {
+    commands.insert_resource(ModelLoading(assets.load::<Gltf>(MODEL_PATH)));
+}
+
+/// Builds the animation graph once the glTF has been parsed, then spawns the scene.
+fn build_when_ready(
     mut commands: Commands,
     assets: Res<AssetServer>,
+    loading: Option<Res<ModelLoading>>,
+    gltfs: Res<Assets<Gltf>>,
     mut graphs: ResMut<Assets<AnimationGraph>>,
+    existing: Query<(), With<CharacterModel>>,
 ) {
-    // GltfAssetLabel::Animation takes a usize, not a u32
-    let clip = |index: usize| {
-        assets.load(GltfAssetLabel::Animation(index).from_asset(MODEL_PATH))
+    let Some(loading) = loading else {
+        return;
     };
+    if !existing.is_empty() {
+        return;
+    }
+    let Some(gltf) = gltfs.get(&loading.0) else {
+        return;
+    };
+
+    // fall back so a pack missing one clip still animates
+    let idle_handle = find_clip(gltf, IDLE_NAMES)
+        .or_else(|| gltf.animations.first().cloned());
+    let Some(idle_handle) = idle_handle else {
+        warn!("character.glb has no animations");
+        return;
+    };
+    let walk_handle = find_clip(gltf, WALK_NAMES).unwrap_or_else(|| idle_handle.clone());
+    let run_handle = find_clip(gltf, RUN_NAMES).unwrap_or_else(|| walk_handle.clone());
+    let jump_handle = find_clip(gltf, JUMP_NAMES);
 
     let mut graph = AnimationGraph::new();
     let root = graph.root;
     let clips = Clips {
-        idle: graph.add_clip(clip(0), 1.0, root),
-        walk: graph.add_clip(clip(1), 1.0, root),
-        run: graph.add_clip(clip(2), 1.0, root),
+        idle: graph.add_clip(idle_handle, 1.0, root),
+        walk: graph.add_clip(walk_handle, 1.0, root),
+        run: graph.add_clip(run_handle, 1.0, root),
+        jump: jump_handle.map(|handle| graph.add_clip(handle, 1.0, root)),
     };
     let graph = graphs.add(graph);
+
+    info!(
+        "character.glb: {} clips found (jump: {})",
+        gltf.named_animations.len(),
+        if clips.jump.is_some() { "yes" } else { "no" }
+    );
 
     commands
         .spawn((
@@ -111,8 +154,6 @@ pub fn spawn_model(
         .observe(start_animation);
 }
 
-/// Runs when the scene has finished spawning: finds the player inside the loaded
-/// hierarchy, connects it to the graph and starts the idle clip.
 fn start_animation(
     ready: On<WorldInstanceReady>,
     mut commands: Commands,
@@ -134,12 +175,6 @@ fn start_animation(
     }
 }
 
-/// Swaps between idle, walk and run by measured speed.
-///
-/// Deliberately uses only `play` and `repeat`, which are confirmed in Bevy's own
-/// example, rather than the transition API - a hard cut at these speeds is barely
-/// visible, and one unverified call is enough risk for code that cannot be
-/// compiled where it was written.
 fn drive_animation(
     gait: Res<crate::character::Gait>,
     bodies: Query<&Player>,
@@ -153,6 +188,7 @@ fn drive_animation(
 
     let speed = gait.speed;
     let grounded = bodies.single().map(|body| body.grounded).unwrap_or(true);
+    let clips = play.clips;
 
     // 0 idle, 1 walk, 2 run, 3 run-jump, 4 standing jump
     let wanted: u8 = if !grounded {
@@ -169,18 +205,25 @@ fn drive_animation(
         0
     };
 
-    let index = match wanted {
-        3 | 4 | 2 => play.clips.run,
-        1 => play.clips.walk,
-        _ => play.clips.idle,
-    };
-
-    let rate = match wanted {
-        3 => RUN_JUMP_RATE,
-        4 => JUMP_RATE,
-        2 => (speed / RUN_REFERENCE_SPEED).clamp(0.55, 1.9),
-        1 => (speed / WALK_REFERENCE_SPEED).clamp(0.55, 1.9),
-        _ => 1.0,
+    // a real jump clip if the pack has one, otherwise the run cycle slowed down
+    let (index, rate) = match wanted {
+        3 => (
+            clips.jump.unwrap_or(clips.run),
+            if clips.jump.is_some() { 1.0 } else { RUN_JUMP_RATE },
+        ),
+        4 => (
+            clips.jump.unwrap_or(clips.run),
+            if clips.jump.is_some() { 1.0 } else { JUMP_RATE },
+        ),
+        2 => (
+            clips.run,
+            (speed / RUN_REFERENCE_SPEED).clamp(0.55, 1.9),
+        ),
+        1 => (
+            clips.walk,
+            (speed / WALK_REFERENCE_SPEED).clamp(0.55, 1.9),
+        ),
+        _ => (clips.idle, 1.0),
     };
 
     let changed = *current != Some(wanted);
@@ -188,8 +231,8 @@ fn drive_animation(
     for mut player in &mut animators {
         if changed {
             // play() does NOT stop what is already running: without this, idle,
-            // walk and run all keep playing and blend into each other, which reads
-            // as a character stuck somewhere between walking and running.
+            // walk and run all keep playing and blend together, which reads as a
+            // character stuck between walking and running.
             player.stop_all();
             player.play(index).repeat();
         }
@@ -234,9 +277,9 @@ pub struct ModelPlugin;
 
 impl Plugin for ModelPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, spawn_model).add_systems(
+        app.add_systems(Startup, start_load).add_systems(
             Update,
-            (drive_animation, follow_player).in_set(GameSet::Camera),
+            (build_when_ready, drive_animation, follow_player).chain().in_set(GameSet::Camera),
         );
     }
 }

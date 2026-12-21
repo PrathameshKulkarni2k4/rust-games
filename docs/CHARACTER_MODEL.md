@@ -1,44 +1,43 @@
 # The character model
 
-`wanderer/assets/models/character.glb` — a rigged Mixamo character with three
-animations: **Idle**, **Walk**, **Run**.
-
-Built from the three FBX files provided (`Idle.fbx`, `Female_Start_Walking.fbx`,
-`Treadmill_Running.fbx`) with:
-
-1. `FBX2glTF` v0.9.7 → one `.glb` per animation.
-2. A merge script that copies each animation's accessor data into the Idle file
-   and remaps channels **by bone name**, not index.
-
-Result, verified by reloading the file:
-
-| | |
-|---|---|
-| Nodes | 68 (65 joints) |
-| Meshes | 1 (`Beta_Surface`) |
-| Height | 1.809 m — already in metres, no scaling needed |
-| Animations | Idle 16.6 s, Walk 1.8 s, Run 7.8 s |
-| Channels | 53 each |
-
-The second mesh Mixamo ships, `Beta_Joints`, is the skeleton's joint display. FBX
-visibility does not survive conversion, so it was unhooked — otherwise it renders
-as a pile of spheres around the character.
-
-## Running it
+Drop a rigged humanoid `.glb` at `wanderer/assets/models/character.glb` and run:
 
 ```powershell
 cargo run -p wanderer --features gltf-model
 ```
 
-The model replaces the primitive figure and switches between idle, walk and run
-from measured speed. Without the feature, the primitive figure is used and
-nothing else changes.
+**Clips are found by name, not index.** Any pack whose animations are called
+idle/walk/run/jump works, and so does one using Portuguese names
+(parado/andar/correr/pular). No conversion, no Blender, no merge step — most
+free packs ship one GLB with every clip already inside.
+
+## Where to get one (all CC0, commercial use, no credit needed)
+
+| Source | What you get |
+|---|---|
+| `kayquer/low-poly-characters-rigged-animated` | 55 characters, one skinned mesh each, 10 looping clips including idle, walk, run **and jump**; 231-378 KB per file; metres, origin at the feet, facing +Z |
+| `Vuena/free-low-poly-characters-cc0` | 8 characters on a Mixamo-compatible 22-bone rig, 10 clips each (idle, walk, run, jump, fall) |
+| Quaternius, Kenney, Gobkit, 3D Valley | hundreds more, all CC0 |
+
+What to check before using one:
+
+- **Rigged humanoid**, glTF/GLB (not FBX) — FBX needs converting first
+- **Animations inside the GLB**, not a separate file
+- **Metres, Y up, origin at the feet, facing +Z** — this file assumes all four
+- Roughly 1.8 m tall; there is no auto-scaling yet
+
+## What is wired up
+
+| State | Trigger |
+|---|---|
+| Idle | standing still |
+| Walk | above 0.3 m/s, playback scaled by speed |
+| Run | above 2.6 m/s, playback scaled by speed |
+| Jump | airborne, uses a real jump clip when the pack has one |
+| Run-jump | airborne while moving fast |
 
 ## Still missing
 
-| | |
-|---|---|
-| Blending between clips | it hard-cuts at 0.25 and 2.6 m/s |
-| Clip speed matched to movement | the walk clip plays at its own rate |
-| **The Walk clip is a transition** | `Female_Start_Walking` is a *start* animation, so it does not loop cleanly. Download a plain looping `Walking` clip from Mixamo to fix it. |
-| Foot contact | the model's feet are not placed by the IK; the clip does that |
+- **Blending** — switching clips is a hard cut, not a cross-fade
+- **Auto-scale** — a model that is not ~1.8 m will be the wrong size
+- **Foot placement** — the clip decides where the feet are; there is no IK
