@@ -9,7 +9,7 @@ use crate::config::*;
 use crate::shared::{on_foot, GameSet};
 use crate::ui::playing;
 
-#[derive(Component)]
+#[derive(Component, Clone, Copy)]
 pub struct Player {
     pub velocity_y: f32,
     /// Horizontal velocity. Movement accelerates toward a target instead of

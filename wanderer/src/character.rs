@@ -487,6 +487,10 @@ impl Plugin for CharacterPlugin {
 mod tests {
     use super::*;
 
+    /// Step height used by the tests. The gait carries its own per-speed value;
+    /// this is the walking one, from the reference defaults.
+    const STEP_HEIGHT_TEST: f32 = 0.045;
+
     /// Forward kinematics, used to check the solver actually reaches its target.
     fn foot_from_angles(thigh: f32, knee: f32) -> (f32, f32) {
         let knee_z = -THIGH * thigh.sin();
@@ -557,11 +561,11 @@ mod tests {
 
         for step in 0..20 {
             let p = step as f32 / 20.0 * duty;
-            let (_, lift) = foot_path(p, half, duty, STEP_HEIGHT);
+            let (_, lift) = foot_path(p, half, half, duty, STEP_HEIGHT_TEST);
             assert_eq!(lift, 0.0, "stance foot must be on the ground at p={p}");
         }
 
-        let (_, lift) = foot_path(duty + (1.0 - duty) * 0.5, half, duty, STEP_HEIGHT);
+        let (_, lift) = foot_path(duty + (1.0 - duty) * 0.5, half, half, duty, STEP_HEIGHT_TEST);
         assert!(lift > 0.0, "swing foot should be lifted");
     }
 
@@ -583,7 +587,7 @@ mod tests {
         let half = 0.3;
         for step in 0..100 {
             let p = step as f32 / 100.0;
-            let (_, lift) = foot_path(p, half, duty, STEP_HEIGHT);
+            let (_, lift) = foot_path(p, half, half, duty, STEP_HEIGHT_TEST);
             assert!(lift >= 0.0, "foot went {lift} below ground at p={p}");
         }
     }
