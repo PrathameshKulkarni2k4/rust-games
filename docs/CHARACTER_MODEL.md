@@ -1,6 +1,18 @@
 # The character model
 
-Drop a rigged humanoid `.glb` at `wanderer/assets/models/character.glb` and run:
+**Shipped:** `wanderer/assets/models/character.glb` is `rally_driver_man_01` from
+`kayquer/low-poly-characters-rigged-animated` — CC0, no credit required.
+
+| | |
+|---|---|
+| Clips | 10, Portuguese: `parado` idle, `andar` walk, `correr` run, `pular` jump, plus wave, point, celebrate, push, sit, cheer |
+| Rig | 19 joints, one skinned mesh |
+| Texture | embedded, 256x512 |
+| Size | 373 KB |
+| Height | 1.821 m, origin at the feet, facing +Z |
+
+To swap in another character, drop a rigged humanoid `.glb` at
+`wanderer/assets/models/character.glb` and run:
 
 ```powershell
 cargo run -p wanderer --features gltf-model

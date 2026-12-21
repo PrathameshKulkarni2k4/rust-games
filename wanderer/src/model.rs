@@ -25,7 +25,7 @@ pub const MODEL_PATH: &str = "models/character.glb";
 const WALK_ABOVE: f32 = 0.30;
 const RUN_ABOVE: f32 = 2.60;
 const WALK_REFERENCE_SPEED: f32 = 1.4;
-const RUN_REFERENCE_SPEED: f32 = 4.0;
+const RUN_REFERENCE_SPEED: f32 = 3.3;
 const JUMP_RATE: f32 = 0.35;
 const RUN_JUMP_RATE: f32 = 0.60;
 
