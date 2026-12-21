@@ -39,16 +39,16 @@ impl Default for Look {
 pub fn look_input(
     time: Res<Time>,
     motion: Res<AccumulatedMouseMotion>,
-    buttons: Res<ButtonInput<MouseButton>>,
     keys: Res<ButtonInput<KeyCode>>,
     mut look: ResMut<Look>,
 ) {
-    const SENSITIVITY: f32 = 0.0045;
+    const SENSITIVITY: f32 = 0.0038;
 
-    if buttons.pressed(MouseButton::Right) {
-        look.yaw -= motion.delta.x * SENSITIVITY;
-        look.pitch = (look.pitch + motion.delta.y * SENSITIVITY).clamp(-0.45, 1.0);
-    }
+    // Always, with no button held: the character faces wherever the mouse is
+    // pointing, the way a browser third-person game works. The body follows
+    // look.yaw, so moving the mouse turns the character with the camera.
+    look.yaw -= motion.delta.x * SENSITIVITY;
+    look.pitch = (look.pitch + motion.delta.y * SENSITIVITY).clamp(-0.45, 1.0);
 
     let turn = 1.9 * time.delta_secs();
     if keys.pressed(KeyCode::KeyQ) {
