@@ -5,6 +5,7 @@
 use bevy::input::mouse::AccumulatedMouseMotion;
 use bevy::window::{CursorGrabMode, CursorOptions};
 use bevy::prelude::*;
+use bevy::time::Fixed;
 
 use crate::car::Car;
 use crate::config::*;
@@ -113,8 +114,9 @@ pub fn follow_camera(
     time: Res<Time>,
     look: Res<Look>,
     mut arm: ResMut<CameraArm>,
+    fixed: Res<Time<Fixed>>,
     feedback: Res<Feedback>,
-    players: Query<&Transform, (With<Player>, Without<ThirdPersonCamera>, Without<Car>)>,
+    players: Query<(&Transform, &Player), (Without<ThirdPersonCamera>, Without<Car>)>,
     cars: Query<(&Transform, &Car), (Without<ThirdPersonCamera>, Without<Player>)>,
     obstacles: Query<
         (&Transform, &Obstacle),
@@ -126,6 +128,15 @@ pub fn follow_camera(
         return;
     };
 
+    // The simulation runs at 64 Hz and the renderer at whatever the monitor does.
+    // Reading the raw transform makes the character jump in fixed steps while the
+    // camera eases smoothly, which looks like the character is shivering.
+    let alpha = fixed.overstep_fraction().clamp(0.0, 1.0);
+    let rendered_position = players
+        .single()
+        .map(|(transform, body)| body.previous.lerp(transform.translation, alpha))
+        .unwrap_or(Vec3::ZERO);
+
     let car_box = if *mode == Mode::OnFoot {
         cars.single()
             .ok()
@@ -136,7 +147,7 @@ pub fn follow_camera(
 
     let (focus, wanted, lag) = match *mode {
         Mode::OnFoot => {
-            let Ok(player) = players.single() else {
+            let Ok((player, _)) = players.single() else {
                 return;
             };
             // Yaw around global Y and pitch around local X, which is how the
@@ -145,7 +156,7 @@ pub fn follow_camera(
             let rotation = Quat::from_euler(EulerRot::YXZ, look.yaw, -look.pitch, 0.0);
             let back = rotation * Vec3::Z;
             let shoulder = rotation * Vec3::X * CAM_SHOULDER;
-            let focus = player.translation + Vec3::Y * CAM_FOCUS_HEIGHT;
+            let focus = rendered_position + Vec3::Y * CAM_FOCUS_HEIGHT;
 
             // Spring arm: cast from the character out to the ideal camera spot and
             // shorten the arm to the first thing in the way. The LENGTH is smoothed,
@@ -156,9 +167,16 @@ pub fn follow_camera(
             let rate = if blocked < arm.length { 18.0 } else { 5.0 };
             arm.length += (blocked - arm.length) * (rate * time.delta_secs()).min(1.0);
 
+            // Never let the arm collapse into the character. Shortening the arm to
+            // 0.9 m put the camera inside the model's head, and any small movement
+            // then read as violent shivering. When something is in the way, the
+            // camera rises over it instead of pushing through the body.
+            let shortfall = (CAM_MIN_ARM - arm.length).max(0.0);
+            let lift = Vec3::Y * shortfall * 0.9;
+
             (
-                player.translation,
-                focus + shoulder + back * arm.length,
+                rendered_position,
+                focus + shoulder + back * arm.length + lift,
                 CAM_LAG_WALK,
             )
         }

@@ -43,6 +43,9 @@ pub const CAM_BACK_TPP: f32 = 3.4;
 pub const CAM_UP_TPP: f32 = 1.85;
 /// How far to the right the camera sits, so the character is off-centre.
 pub const CAM_SHOULDER: f32 = 0.62;
+/// The arm never gets shorter than this, or the camera ends up inside the
+/// character's head. Obstructions lift it instead.
+pub const CAM_MIN_ARM: f32 = 2.1;
 /// Height on the body the camera looks at: chest, not feet.
 pub const CAM_FOCUS_HEIGHT: f32 = 1.42;
 pub const CAM_OFFSET_WALK: Vec3 = Vec3::new(0.0, 5.2, 10.5);

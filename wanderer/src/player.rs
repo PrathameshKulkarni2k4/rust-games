@@ -30,6 +30,10 @@ pub struct Player {
     pub turn_speed: f32,
     /// Seconds left of the extra-fast pivot at the start of a movement.
     pub pivot_timer: f32,
+    /// Where the body was at the start of the last fixed step. The renderer
+    /// interpolates between this and `translation`, which is what stops the
+    /// character stuttering at 144 fps while the simulation runs at 64 Hz.
+    pub previous: Vec3,
 }
 
 impl Default for Player {
@@ -44,6 +48,7 @@ impl Default for Player {
             acceleration: Vec3::ZERO,
             turn_speed: 0.0,
             pivot_timer: 0.0,
+            previous: Vec3::ZERO,
             grounded: true,
         }
     }
@@ -101,6 +106,7 @@ pub fn walk(
         AIR_ACCEL
     };
 
+    player.previous = transform.translation;
     let before = player.velocity;
 
     let difference = target - player.velocity;

@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 
 use bevy::gltf::Gltf;
 use bevy::prelude::*;
+use bevy::time::Fixed;
 use bevy::world_serialization::WorldInstanceReady;
 
 use crate::config::PLAYER_HEIGHT;
@@ -350,6 +351,7 @@ fn follow_pedestrians(
 /// our player faces -Z, hence the half turn. Hidden while driving.
 pub fn follow_player(
     mode: Res<Mode>,
+    fixed: Res<Time<Fixed>>,
     players: Query<(&Transform, &Player), Without<CharacterModel>>,
     mut models: Query<(&mut Transform, &mut Visibility), (With<CharacterModel>, Without<Player>)>,
 ) {
@@ -370,8 +372,13 @@ pub fn follow_player(
     let pitch = (-along * 0.006).clamp(-0.10, 0.10);
     let roll = (body.turn_speed * 0.030).clamp(-0.16, 0.16);
 
+    // Interpolate between fixed steps exactly as the camera does, or the model
+    // stutters against a smoothly moving camera.
+    let alpha = fixed.overstep_fraction().clamp(0.0, 1.0);
+    let rendered = body.previous.lerp(player.translation, alpha);
+
     for (mut transform, mut visibility) in &mut models {
-        transform.translation = player.translation - Vec3::Y * (PLAYER_HEIGHT * 0.5);
+        transform.translation = rendered - Vec3::Y * (PLAYER_HEIGHT * 0.5);
         transform.rotation = player.rotation
             * Quat::from_rotation_y(std::f32::consts::PI)
             * Quat::from_rotation_x(air_lean + pitch)
