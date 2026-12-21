@@ -55,7 +55,7 @@ pub struct CharacterModel;
 struct FollowPedestrian(Entity);
 
 /// The graph and clip indices, shared by the player and every pedestrian.
-#[derive(Resource, Clone, Copy)]
+#[derive(Resource, Clone)]
 struct SharedCharacter {
     graph: Handle<AnimationGraph>,
     clips: Clips,
@@ -283,14 +283,15 @@ fn attach_crowd_models(
     assets: Res<AssetServer>,
     shared: Option<Res<SharedCharacter>>,
     peds: Query<(Entity, &Transform), Added<Pedestrian>>,
+    mut counter: Local<usize>,
 ) {
     let Some(shared) = shared else {
         return;
     };
 
     for (entity, transform) in &peds {
-        let variant = entity.index() as usize % CROWD_MODELS.len();
-        let path = CROWD_MODELS[variant];
+        let path = CROWD_MODELS[*counter % CROWD_MODELS.len()];
+        *counter += 1;
 
         commands
             .spawn((
