@@ -19,6 +19,22 @@ pub struct ThirdPersonCamera;
 /// Where the on-foot camera is looking from. The car camera already turns with
 /// the car; on foot the rig was bolted to one fixed offset, so you only ever saw
 /// the player's back. This is what makes the world lookable-at.
+/// Length of the camera arm. Smoothing the length - rather than snapping the
+/// camera to a cleared point - is what stops the rig shivering when it grazes a
+/// wall or the car.
+#[derive(Resource)]
+pub struct CameraArm {
+    pub length: f32,
+}
+
+impl Default for CameraArm {
+    fn default() -> Self {
+        CameraArm {
+            length: CAM_BACK_TPP,
+        }
+    }
+}
+
 #[derive(Resource)]
 pub struct Look {
     /// Radians around the player. 0 is behind, looking -Z.
@@ -96,6 +112,7 @@ pub fn follow_camera(
     mode: Res<Mode>,
     time: Res<Time>,
     look: Res<Look>,
+    mut arm: ResMut<CameraArm>,
     feedback: Res<Feedback>,
     players: Query<&Transform, (With<Player>, Without<ThirdPersonCamera>, Without<Car>)>,
     cars: Query<(&Transform, &Car), (Without<ThirdPersonCamera>, Without<Player>)>,
@@ -109,6 +126,14 @@ pub fn follow_camera(
         return;
     };
 
+    let car_box = if *mode == Mode::OnFoot {
+        cars.single()
+            .ok()
+            .map(|(transform, _)| (transform.translation, Vec3::new(1.15, 0.95, 2.5)))
+    } else {
+        None
+    };
+
     let (focus, wanted, lag) = match *mode {
         Mode::OnFoot => {
             let Ok(player) = players.single() else {
@@ -117,15 +142,23 @@ pub fn follow_camera(
             // Yaw around global Y and pitch around local X, which is how the
             // open-source third-person crates build it: the camera can never
             // roll, and pitch is clamped so it cannot flip over the poles.
-            let rotation =
-                Quat::from_euler(EulerRot::YXZ, look.yaw, -look.pitch, 0.0);
-            let back = rotation * Vec3::Z * CAM_BACK_TPP;
+            let rotation = Quat::from_euler(EulerRot::YXZ, look.yaw, -look.pitch, 0.0);
+            let back = rotation * Vec3::Z;
             let shoulder = rotation * Vec3::X * CAM_SHOULDER;
             let focus = player.translation + Vec3::Y * CAM_FOCUS_HEIGHT;
 
+            // Spring arm: cast from the character out to the ideal camera spot and
+            // shorten the arm to the first thing in the way. The LENGTH is smoothed,
+            // not the position, so grazing geometry slides the camera in and out
+            // instead of jittering between two answers every frame.
+            let ideal_length = CAM_BACK_TPP;
+            let blocked = arm_length(focus + shoulder, back, ideal_length, &obstacles, car_box);
+            let rate = if blocked < arm.length { 18.0 } else { 5.0 };
+            arm.length += (blocked - arm.length) * (rate * time.delta_secs()).min(1.0);
+
             (
                 player.translation,
-                focus + back + shoulder,
+                focus + shoulder + back * arm.length,
                 CAM_LAG_WALK,
             )
         }
@@ -143,65 +176,52 @@ pub fn follow_camera(
         }
     };
 
-    // The car is not an Obstacle, so the camera used to pass straight through it
-    // and end up inside the body with the screen filled with blue. On foot it is
-    // added to the clearance test; while driving the camera is meant to be there.
-    let car_box = if *mode == Mode::OnFoot {
-        cars.single()
-            .ok()
-            .map(|(transform, _)| (transform.translation, Vec3::new(1.15, 0.95, 2.5)))
-    } else {
-        None
-    };
-
-    // Pull the *target* out of any building before easing toward it. Clamping the
-    // result instead makes the follow and the clearance fight each frame, which
-    // reads as the camera shivering against a wall.
-    let wanted = pull_clear(focus, wanted, &obstacles, car_box)
-        + shake_offset(&feedback, time.elapsed_secs());
+    let wanted = wanted + shake_offset(&feedback, time.elapsed_secs());
 
     let blend = (lag * time.delta_secs()).min(1.0);
     camera.translation = camera.translation.lerp(wanted, blend);
     camera.look_at(focus + Vec3::Y * CAM_FOCUS_HEIGHT * 0.35, Vec3::Y);
 }
 
-/// Slide a point toward the body until it is outside every building.
-fn pull_clear(
+/// How long the arm can be before it hits something.
+///
+/// Samples along the ray from the character outward and stops at the first
+/// blocked sample. Returns a length rather than a position so the caller can
+/// smooth it - a position snapped every frame is what made the rig shiver.
+fn arm_length(
     focus: Vec3,
-    wanted: Vec3,
+    direction: Vec3,
+    max_length: f32,
     obstacles: &Query<(&Transform, &Obstacle), (Without<Player>, Without<Car>, Without<ThirdPersonCamera>)>,
     extra: Option<(Vec3, Vec3)>,
-) -> Vec3 {
+) -> f32 {
+    const SAMPLES: usize = 8;
+    const PAD: f32 = 0.9;
+
     let mut boxes: Vec<(Vec3, Vec3)> = obstacles
         .iter()
         .map(|(transform, obstacle)| (transform.translation, obstacle.half))
         .collect();
-
     if let Some(car) = extra {
         boxes.push(car);
     }
 
     let inside = |point: Vec3| -> bool {
         boxes.iter().any(|(centre, half)| {
-            (point.x - centre.x).abs() < half.x + 1.0
-                && (point.y - centre.y).abs() < half.y + 1.0
-                && (point.z - centre.z).abs() < half.z + 1.0
+            (point.x - centre.x).abs() < half.x + PAD
+                && (point.y - centre.y).abs() < half.y + PAD
+                && (point.z - centre.z).abs() < half.z + PAD
         })
     };
 
-    if !inside(wanted) {
-        return wanted;
+    for step in 1..=SAMPLES {
+        let t = step as f32 / SAMPLES as f32;
+        if inside(focus + direction * max_length * t) {
+            return (max_length * (t - 1.0 / SAMPLES as f32)).max(0.9);
+        }
     }
 
-    let mut step: f32 = 1.0;
-    let mut point = wanted;
-    let mut guard = 0;
-    while inside(point) && guard < 16 {
-        step = (step - 0.07).max(0.3);
-        point = focus.lerp(wanted, step);
-        guard += 1;
-    }
-    point
+    max_length
 }
 
 pub struct CameraPlugin;
@@ -209,6 +229,7 @@ pub struct CameraPlugin;
 impl Plugin for CameraPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Look>()
+            .init_resource::<CameraArm>()
             .add_systems(Update, (lock_cursor, look_input).before(follow_camera))
             .add_systems(Update, follow_camera.in_set(GameSet::Camera));
     }
