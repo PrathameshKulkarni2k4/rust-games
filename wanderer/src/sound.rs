@@ -114,7 +114,7 @@ pub fn play(commands: &mut Commands, sfx: &Sfx, clip: &Handle<AudioSource>) {
 }
 
 pub fn toggle_mute(keys: Res<ButtonInput<KeyCode>>, mut sfx: ResMut<Sfx>) {
-    if keys.just_pressed(KeyCode::KeyM) {
+    if keys.just_pressed(KeyCode::KeyN) {
         sfx.muted = !sfx.muted;
     }
 }

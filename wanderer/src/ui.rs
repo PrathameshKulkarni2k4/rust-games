@@ -27,6 +27,8 @@ pub struct Progress {
     pub total: u32,
     pub message: String,
     pub time_left: f32,
+    /// Seconds since the run started. Shown instead of a countdown.
+    pub elapsed: f32,
     pub state: RunState,
     pub best_time: f32,
     /// Attempts left in this session.
@@ -54,6 +56,7 @@ impl Progress {
             total: MAX_SHARDS as u32,
             message: String::from("Five shards, somewhere in the city. There is a car."),
             time_left: MISSION_TIME,
+            elapsed: 0.0,
             state: RunState::Title,
             best_time: crate::save::load().best_time,
             best_rank: crate::save::load().best_rank,
@@ -122,16 +125,14 @@ pub fn settle_run(mut progress: ResMut<Progress>) {
     }
 }
 
+/// The clock still runs - the rank is partly a speed score - but running out of
+/// time no longer ends a run. Wandering is the point; a countdown punishes it.
 pub fn tick_mission(time: Res<Time>, mut progress: ResMut<Progress>) {
     if progress.state != RunState::Playing {
         return;
     }
-    progress.time_left -= time.delta_secs();
-    if progress.time_left <= 0.0 {
-        progress.time_left = 0.0;
-        progress.state = RunState::Lost;
-        progress.message = String::from("Time up. Press R to try again.");
-    }
+    progress.elapsed += time.delta_secs();
+    progress.time_left = (progress.time_left - time.delta_secs()).max(0.0);
 }
 
 pub fn update_hud(
@@ -179,12 +180,11 @@ pub fn update_hud(
                 level => "*".repeat(level as usize),
             };
             format!(
-                "WANDERER v{}   {}/{} shards   wanted: {}   {:.0}s   attempts {}   ${}   rank {}\n{:.0} fps  {:.1} ms  {}   {}\n{}\n{}\nWASD   SPACE jump   F car   ESC pause   M mute",
+                "WANDERER v{}   {}/{} shards   wanted: {}   attempts {}   ${}   rank {}\n{:.0} fps  {:.1} ms  {}   {}\n{}\n{}\nWASD   SPACE jump   F car   M map   ESC pause   N mute",
                 env!("CARGO_PKG_VERSION"),
                 progress.collected,
                 progress.total,
                 stars,
-                progress.time_left.max(0.0),
                 progress.attempts_left,
                 progress.cash,
                 progress.rank,
@@ -198,10 +198,10 @@ pub fn update_hud(
         }
         RunState::Paused => format!("PAUSED\n\n{}\n\nESC to resume", progress.message),
         RunState::Won => format!(
-            "ALL FIVE SHARDS\n\nRank {}   +${}\nYou finished with {:.0}s to spare.\n\nAttempts left: {}\nPRESS R FOR ANOTHER RUN",
+            "ALL FIVE SHARDS\n\nRank {}   +${}\nFound in {:.0}s.\n\nAttempts left: {}\nPRESS R FOR ANOTHER RUN",
             progress.rank,
             progress.collected * CASH_PER_SHARD,
-            progress.time_left.max(0.0),
+            progress.elapsed,
             progress.attempts_left
         ),
         RunState::Lost => format!(

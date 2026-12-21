@@ -9,7 +9,6 @@ use bevy::prelude::*;
 
 use crate::car::Car;
 use crate::config::*;
-use crate::shared::Mode;
 use crate::player::Player;
 use crate::police::Cop;
 use crate::session::Session;
@@ -44,9 +43,33 @@ pub fn setup_minimap(mut commands: Commands) {
                 height: px(MINIMAP_SIZE),
                 ..default()
             },
-            BackgroundColor(Color::srgba(0.03, 0.03, 0.05, 0.65)),
+            BackgroundColor(Color::srgba(0.03, 0.03, 0.05, 0.82)),
+            Interaction::default(),
+            crate::mapview::MinimapPanel,
         ))
         .with_children(|panel| {
+            // the real street pattern, so the panel is a map and not a radar
+            for (index, &(x1, z1, x2, z2, kind)) in
+                crate::budhwar_streets::BUDHWAR_STREETS.iter().enumerate()
+            {
+                if index % 5 != 0 {
+                    continue;
+                }
+                let (mx, mz) = to_map((x1 + x2) * 0.5, (z1 + z2) * 0.5);
+                let size = if kind >= 1 { 2.0 } else { 1.2 };
+                panel.spawn((
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: px(mx),
+                        top: px(mz),
+                        width: px(size),
+                        height: px(size),
+                        ..default()
+                    },
+                    BackgroundColor(Color::srgba(0.62, 0.60, 0.52, 0.85)),
+                ));
+            }
+
             for slot in 0..MAX_SHARDS {
                 spawn_dot(panel, DotKind::Shard, slot, DOT, Color::srgb(1.0, 0.78, 0.15));
             }
@@ -83,27 +106,18 @@ fn spawn_dot(
 ///
 /// The map is centred on you and rotates with your heading, so "up" on the panel
 /// is always the way you are facing. A fixed north-up map is unreadable at speed.
-fn to_map(offset: Vec2) -> (f32, f32) {
-    let half_span = MINIMAP_VIEW / 2.0;
-    let x = (offset.x / (half_span * 2.0) + 0.5) * MINIMAP_SIZE - DOT * 0.5;
-    let y = (offset.y / (half_span * 2.0) + 0.5) * MINIMAP_SIZE - DOT * 0.5;
-    (x.clamp(0.0, MINIMAP_SIZE - DOT), y.clamp(0.0, MINIMAP_SIZE - DOT))
+fn to_map(x: f32, z: f32) -> (f32, f32) {
+    // the whole city, north-up, so the panel is a map rather than a peephole
+    let scale = MINIMAP_SIZE / (WORLD_HALF * 2.0);
+    let px = (x + WORLD_HALF) * scale - DOT * 0.5;
+    let py = (z + WORLD_HALF) * scale - DOT * 0.5;
+    (px.clamp(0.0, MINIMAP_SIZE - DOT), py.clamp(0.0, MINIMAP_SIZE - DOT))
 }
 
-/// Rotate a world offset by the heading, so forward becomes up.
-fn rotate(offset: Vec2, heading: f32) -> Vec2 {
-    let (sin, cos) = heading.sin_cos();
-    Vec2::new(
-        offset.x * cos - offset.y * sin,
-        offset.x * sin + offset.y * cos,
-    )
-}
 
 pub fn update_minimap(
     session: Res<Session>,
     progress: Res<Progress>,
-    mode: Res<Mode>,
-    cars: Query<&Car>,
     players: Query<&Transform, (With<Player>, Without<Cop>)>,
     cops: Query<&Transform, (With<Cop>, Without<Player>)>,
     // Without<MinimapDot> is what proves this query and the dot query below
@@ -118,12 +132,6 @@ pub fn update_minimap(
     );
 
     let player_position = players.single().ok().map(|transform| transform.translation);
-
-    // on foot the map is north-up; driving, it turns with the car
-    let heading = match *mode {
-        Mode::Driving => cars.single().map(|car| car.heading).unwrap_or(0.0),
-        Mode::OnFoot => 0.0,
-    };
 
     let cop_positions: Vec<Vec3> = cops.iter().map(|transform| transform.translation).collect();
 
@@ -148,15 +156,14 @@ pub fn update_minimap(
             DotKind::Cop => cop_positions.get(dot.slot).copied(),
         };
 
-        match (position, player_position) {
-            (Some(position), Some(origin)) => {
-                let offset = Vec2::new(position.x - origin.x, position.z - origin.z);
-                let (x, y) = to_map(rotate(offset, heading));
+        match position {
+            Some(position) => {
+                let (x, y) = to_map(position.x, position.z);
                 node.left = px(x);
                 node.top = px(y);
                 *visibility = Visibility::Visible;
             }
-            _ => *visibility = Visibility::Hidden,
+            None => *visibility = Visibility::Hidden,
         }
     }
 }

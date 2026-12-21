@@ -37,6 +37,7 @@ mod config;
 mod crowd;
 mod effects;
 mod feedback;
+mod mapview;
 mod minimap;
 #[cfg(feature = "gltf-model")]
 mod model;
@@ -64,6 +65,7 @@ use crowd::CrowdPlugin;
 use config::FIXED_HZ;
 use effects::EffectsPlugin;
 use feedback::FeedbackPlugin;
+use mapview::MapPlugin;
 use minimap::MinimapPlugin;
 #[cfg(feature = "gltf-model")]
 use model::ModelPlugin;
@@ -124,6 +126,7 @@ fn main() {
         .add_plugins((
             CameraPlugin,
             MinimapPlugin,
+            MapPlugin,
             SoundPlugin,
             FeedbackPlugin,
             SkyPlugin,
