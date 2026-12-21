@@ -143,10 +143,22 @@ pub fn follow_camera(
         }
     };
 
+    // The car is not an Obstacle, so the camera used to pass straight through it
+    // and end up inside the body with the screen filled with blue. On foot it is
+    // added to the clearance test; while driving the camera is meant to be there.
+    let car_box = if *mode == Mode::OnFoot {
+        cars.single()
+            .ok()
+            .map(|(transform, _)| (transform.translation, Vec3::new(1.15, 0.95, 2.5)))
+    } else {
+        None
+    };
+
     // Pull the *target* out of any building before easing toward it. Clamping the
     // result instead makes the follow and the clearance fight each frame, which
     // reads as the camera shivering against a wall.
-    let wanted = pull_clear(focus, wanted, &obstacles) + shake_offset(&feedback, time.elapsed_secs());
+    let wanted = pull_clear(focus, wanted, &obstacles, car_box)
+        + shake_offset(&feedback, time.elapsed_secs());
 
     let blend = (lag * time.delta_secs()).min(1.0);
     camera.translation = camera.translation.lerp(wanted, blend);
@@ -158,11 +170,16 @@ fn pull_clear(
     focus: Vec3,
     wanted: Vec3,
     obstacles: &Query<(&Transform, &Obstacle), (Without<Player>, Without<Car>, Without<ThirdPersonCamera>)>,
+    extra: Option<(Vec3, Vec3)>,
 ) -> Vec3 {
-    let boxes: Vec<(Vec3, Vec3)> = obstacles
+    let mut boxes: Vec<(Vec3, Vec3)> = obstacles
         .iter()
         .map(|(transform, obstacle)| (transform.translation, obstacle.half))
         .collect();
+
+    if let Some(car) = extra {
+        boxes.push(car);
+    }
 
     let inside = |point: Vec3| -> bool {
         boxes.iter().any(|(centre, half)| {
