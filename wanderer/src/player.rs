@@ -64,11 +64,14 @@ pub fn walk(
     transform.translation.x += step.x;
     transform.translation.z += step.z;
 
-    // Face where the camera looks, always - not the direction of travel.
-    // Turning toward the movement meant walking backwards turned the character
-    // round to stare into the camera, and standing still kept them that way.
-    // Strafing now moves sideways while the body stays facing forward.
-    transform.rotation = Quat::from_rotation_y(look.yaw);
+    // Mouse aims the view, keys drive the body. The character turns to face the
+    // way it is actually moving, and keeps that facing when it stops - so the
+    // camera can swing around and look at the side or the front of the character
+    // without dragging the body round with it.
+    if dir != Vec3::ZERO {
+        let facing = transform.translation + dir;
+        transform.look_at(facing, Vec3::Y);
+    }
 
     if keys.just_pressed(KeyCode::Space) && player.grounded {
         player.velocity_y = JUMP_SPEED;
