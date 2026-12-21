@@ -45,13 +45,23 @@ impl Default for Look {
 pub fn lock_cursor(state: Res<crate::ui::Progress>, mut cursors: Query<&mut CursorOptions>) {
     let locked = state.state == crate::ui::RunState::Playing;
 
+    let wanted_grab = if locked {
+        CursorGrabMode::Locked
+    } else {
+        CursorGrabMode::None
+    };
+
     for mut options in &mut cursors {
-        options.grab_mode = if locked {
-            CursorGrabMode::Locked
-        } else {
-            CursorGrabMode::None
-        };
-        options.visible = !locked;
+        // Only write when it actually changes. Assigning grab_mode and visible
+        // every single frame makes winit re-apply the grab each frame, and on
+        // Windows that interferes with the mouse deltas arriving - the view
+        // stutters or stops responding while other input is being handled.
+        if options.grab_mode != wanted_grab {
+            options.grab_mode = wanted_grab;
+        }
+        if options.visible == locked {
+            options.visible = !locked;
+        }
     }
 }
 
