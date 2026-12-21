@@ -31,6 +31,14 @@ const RUN_REFERENCE_SPEED: f32 = 3.3;
 const JUMP_RATE: f32 = 0.35;
 const RUN_JUMP_RATE: f32 = 0.60;
 
+/// Length of one full cycle of each clip, in seconds, as authored in the pack.
+/// Needed to keep the two cycles in step while they are blended.
+const WALK_CYCLE_SECONDS: f32 = 1.00;
+const RUN_CYCLE_SECONDS: f32 = 0.67;
+/// Ground covered in one cycle of each, in metres, also as authored.
+const WALK_STRIDE: f32 = 1.37;
+const RUN_STRIDE: f32 = 2.20;
+
 /// Name fragments looked for in each pack, in order. Portuguese names included
 /// because several of the free CC0 packs use them.
 const IDLE_NAMES: &[&str] = &["idle", "parado", "stand"];
@@ -260,6 +268,25 @@ fn drive_animation(
         w_run = 1.0;
     }
 
+    // PHASE SYNC. Two clips blended together must advance through their cycles at
+    // the SAME rate, or their legs drift in and out of step with each other - the
+    // character appears to throw a leg forward, then back, a moment later.
+    //
+    // Both are therefore driven from one figure: how many cycles per second the
+    // body is actually taking. Each clip converts that into its own playback rate.
+    let stride = WALK_STRIDE + (RUN_STRIDE - WALK_STRIDE) * w_run;
+    let cycles_per_second = if stride > 0.01 {
+        speed / stride
+    } else {
+        1.0 / WALK_CYCLE_SECONDS
+    };
+
+    // A low floor, so a slow walk really is a slow walk. The old 0.6 minimum kept
+    // the legs cycling at 60% rate while the body crept along at 20% speed, which
+    // read as frantic shivering.
+    let walk_rate = (cycles_per_second * WALK_CYCLE_SECONDS).clamp(0.22, 1.9);
+    let run_rate = (cycles_per_second * RUN_CYCLE_SECONDS).clamp(0.22, 2.2);
+
     for mut player in &mut animators {
         if !*started {
             player.play(clips.idle).repeat();
@@ -272,18 +299,8 @@ fn drive_animation(
         }
 
         set(&mut player, clips.idle, w_idle, 1.0);
-        set(
-            &mut player,
-            clips.walk,
-            w_walk,
-            (speed / WALK_REFERENCE_SPEED).clamp(0.6, 1.8),
-        );
-        set(
-            &mut player,
-            clips.run,
-            w_run,
-            (speed / RUN_REFERENCE_SPEED).clamp(0.6, 1.8),
-        );
+        set(&mut player, clips.walk, w_walk, walk_rate);
+        set(&mut player, clips.run, w_run, run_rate);
         if let Some(jump) = clips.jump {
             set(&mut player, jump, w_jump, 1.0);
         }
