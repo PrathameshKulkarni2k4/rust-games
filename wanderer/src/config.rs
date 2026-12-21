@@ -48,7 +48,6 @@ pub const CAM_SHOULDER: f32 = 0.62;
 pub const CAM_MIN_ARM: f32 = 2.1;
 /// Height on the body the camera looks at: chest, not feet.
 pub const CAM_FOCUS_HEIGHT: f32 = 1.42;
-pub const CAM_OFFSET_WALK: Vec3 = Vec3::new(0.0, 5.2, 10.5);
 pub const CAM_LAG_WALK: f32 = 6.0;
 pub const CAM_BACK_DRIVE: f32 = 14.5;
 pub const CAM_UP_DRIVE: f32 = 6.0;

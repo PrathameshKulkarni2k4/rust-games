@@ -508,6 +508,11 @@ mod tests {
     fn ik_round_trip_is_exact() {
         for z in [-0.35, -0.2, -0.1, 0.0, 0.1, 0.2, 0.35] {
             for y in [-0.93, -0.88, -0.82, -0.75, -0.68] {
+                // only targets the leg can actually reach; beyond that the solver
+                // is meant to clamp, which the next test covers
+                if (z * z + y * y).sqrt() > LEG - 0.01 {
+                    continue;
+                }
                 let (thigh, knee) = solve_leg(z, y);
                 let (fz, fy) = foot_from_angles(thigh, knee);
                 assert!(
@@ -516,6 +521,21 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// A target beyond the leg's reach must be clamped to the closest point the
+    /// leg CAN reach, not produce a NaN or a knee that folds the wrong way.
+    #[test]
+    fn unreachable_targets_clamp_instead_of_breaking() {
+        let (thigh, knee) = solve_leg(-0.6, -0.9);
+        assert!(thigh.is_finite() && knee.is_finite(), "solver returned NaN");
+        let (fz, fy) = foot_from_angles(thigh, knee);
+        let distance = (fz * fz + fy * fy).sqrt();
+        assert!(
+            distance <= LEG + 1e-3,
+            "clamped pose reaches {distance} m, longer than the {LEG} m leg"
+        );
+        assert!(knee >= 0.0, "knee bent backwards: {knee}");
     }
 
     /// REGRESSION: hip height was measured to the ground, not the ankle, which
