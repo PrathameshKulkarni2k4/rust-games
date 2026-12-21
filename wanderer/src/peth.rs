@@ -9,8 +9,6 @@
 
 use bevy::prelude::*;
 
-use crate::config::WORLD_HALF;
-
 /// One old-city neighbourhood.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Peth {
@@ -138,7 +136,7 @@ impl Road {
     /// How far a point is from the centre line, in metres.
     pub fn distance_to(&self, point: Vec2) -> f32 {
         let along = self.to - self.from;
-        let length = along.length_sq();
+        let length = along.length_squared();
         if length < 1e-6 {
             return point.distance(self.from);
         }
@@ -218,6 +216,7 @@ pub fn road_network() -> Vec<Road> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::WORLD_HALF;
 
     #[test]
     fn every_peth_is_inside_the_world() {
