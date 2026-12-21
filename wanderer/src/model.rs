@@ -45,6 +45,9 @@ const IDLE_NAMES: &[&str] = &["idle", "parado", "stand"];
 const WALK_NAMES: &[&str] = &["walk", "andar", "caminh"];
 const RUN_NAMES: &[&str] = &["run", "correr", "corrida", "jog"];
 const JUMP_NAMES: &[&str] = &["jump", "pular", "salto"];
+/// Short clips the character plays to itself while standing around, so idle is
+/// not a single loop repeating forever.
+const FIDGET_NAMES: &[&str] = &["acenar", "apontar", "comemorar", "wave", "point"];
 
 /// Crowd variants from the same CC0 pack. All 55 characters share the 19-bone
 /// rig, so they can be driven by one animation graph built from any of them.
@@ -82,6 +85,8 @@ struct Clips {
     walk: AnimationNodeIndex,
     run: AnimationNodeIndex,
     jump: Option<AnimationNodeIndex>,
+    /// A short clip played occasionally when standing still.
+    fidget: Option<AnimationNodeIndex>,
 }
 
 #[derive(Component)]
@@ -173,6 +178,7 @@ fn build_when_ready(
         walk: graph.add_clip(walk_handle, 1.0, root),
         run: graph.add_clip(run_handle, 1.0, root),
         jump: jump_handle.map(|handle| graph.add_clip(handle, 1.0, root)),
+        fidget: find_clip(gltf, FIDGET_NAMES).map(|handle| graph.add_clip(handle, 1.0, root)),
     };
     let graph = graphs.add(graph);
     commands.insert_resource(SharedCharacter { graph: graph.clone(), clips });
@@ -228,10 +234,13 @@ fn start_animation(
 
 fn drive_animation(
     gait: Res<crate::character::Gait>,
+    time: Res<Time>,
     bodies: Query<&Player>,
     pending: Query<&PlayOnLoad, With<CharacterModel>>,
     mut animators: Query<&mut AnimationPlayer, With<CharacterAnimator>>,
     mut started: Local<bool>,
+    mut idle_seconds: Local<f32>,
+    mut fidget_elapsed: Local<Option<f32>>,
 ) {
     let Ok(play) = pending.single() else {
         return;
@@ -244,6 +253,25 @@ fn drive_animation(
     // pops: the body jumps pose mid-stride. Cross-fading over a speed band is how
     // a character moves between gaits without the seam showing.
     let (mut w_idle, mut w_walk, mut w_run, mut w_jump) = (0.0, 0.0, 0.0, 0.0);
+
+    // ---- idle life: every so often, do something instead of breathing
+    let standing = grounded && speed <= WALK_ABOVE;
+    if standing {
+        *idle_seconds += time.delta_secs();
+    } else {
+        *idle_seconds = 0.0;
+        *fidget_elapsed = None;
+    }
+
+    if standing && clips.fidget.is_some() && *idle_seconds > 9.0 {
+        *fidget_elapsed = Some((*fidget_elapsed).unwrap_or(0.0) + time.delta_secs());
+        // the clip is a few seconds long; stop before it can loop
+        if (*fidget_elapsed).unwrap_or(0.0) > 2.4 {
+            *fidget_elapsed = None;
+            *idle_seconds = 0.0;
+        }
+    }
+    let fidgeting = fidget_elapsed.is_some();
 
     if !grounded && clips.jump.is_some() {
         w_jump = 1.0;
@@ -295,14 +323,31 @@ fn drive_animation(
             if let Some(jump) = clips.jump {
                 player.play(jump).repeat();
             }
+            if let Some(fidget) = clips.fidget {
+                player.play(fidget).repeat();
+            }
             *started = true;
         }
 
-        set(&mut player, clips.idle, w_idle, 1.0);
-        set(&mut player, clips.walk, w_walk, walk_rate);
-        set(&mut player, clips.run, w_run, run_rate);
+        // A fidget takes over the whole body while it plays. Use copies: zeroing
+        // the outer weights would leave them at zero after the fidget ends.
+        let mut w_fidget = 0.0;
+        let (mut wi, mut ww, mut wr) = (w_idle, w_walk, w_run);
+        if fidgeting {
+            w_fidget = 1.0;
+            wi = 0.0;
+            ww = 0.0;
+            wr = 0.0;
+        }
+
+        set(&mut player, clips.idle, wi, 1.0);
+        set(&mut player, clips.walk, ww, walk_rate);
+        set(&mut player, clips.run, wr, run_rate);
         if let Some(jump) = clips.jump {
             set(&mut player, jump, w_jump, 1.0);
+        }
+        if let Some(fidget) = clips.fidget {
+            set(&mut player, fidget, w_fidget, 1.0);
         }
     }
 }
