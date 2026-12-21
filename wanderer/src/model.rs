@@ -393,10 +393,13 @@ pub fn follow_player(
     // stutters against a smoothly moving camera.
     let alpha = fixed.overstep_fraction().clamp(0.0, 1.0);
     let rendered = body.previous.lerp(player.translation, alpha);
+    // interpolate the FACING as well as the position, or turning stutters even
+    // though walking is smooth
+    let facing = body.previous_rotation.slerp(player.rotation, alpha);
 
     for (mut transform, mut visibility) in &mut models {
         transform.translation = rendered - Vec3::Y * (PLAYER_HEIGHT * 0.5);
-        transform.rotation = player.rotation
+        transform.rotation = facing
             * Quat::from_rotation_y(std::f32::consts::PI)
             * Quat::from_rotation_x(air_lean + pitch)
             * Quat::from_rotation_z(roll);

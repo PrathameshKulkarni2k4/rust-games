@@ -34,6 +34,10 @@ pub struct Player {
     /// interpolates between this and `translation`, which is what stops the
     /// character stuttering at 144 fps while the simulation runs at 64 Hz.
     pub previous: Vec3,
+    /// The same for facing. Position alone was not enough: turning jumped in
+    /// fixed steps while everything else moved smoothly, which showed up as
+    /// shivering only while turning.
+    pub previous_rotation: Quat,
 }
 
 impl Default for Player {
@@ -49,6 +53,7 @@ impl Default for Player {
             turn_speed: 0.0,
             pivot_timer: 0.0,
             previous: Vec3::ZERO,
+            previous_rotation: Quat::IDENTITY,
             grounded: true,
         }
     }
@@ -107,6 +112,7 @@ pub fn walk(
     };
 
     player.previous = transform.translation;
+    player.previous_rotation = transform.rotation;
     let before = player.velocity;
 
     let difference = target - player.velocity;
