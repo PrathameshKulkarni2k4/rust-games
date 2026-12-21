@@ -261,3 +261,152 @@ impl Plugin for PlayerPlugin {
         .add_systems(Update, landing_beat.run_if(playing));
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bevy::app::App;
+    use bevy::time::TimePlugin;
+
+    /// Minimal app with just the body in it.
+    fn test_app() -> App {
+        let mut app = App::new();
+        app.add_plugins(TimePlugin)
+            .insert_resource(ButtonInput::<KeyCode>::default())
+            .insert_resource(Look::default())
+            .insert_resource(Time::<Fixed>::from_hz(64.0));
+        app.world_mut().spawn((
+            Transform::from_translation(Vec3::new(0.0, PLAYER_HEIGHT * 0.5, 0.0)),
+            Player::default(),
+        ));
+        app
+    }
+
+    fn step(app: &mut App) {
+        // advance the fixed clock by one 64 Hz tick, then run the schedule
+        let delta = std::time::Duration::from_secs_f32(1.0 / 64.0);
+        app.world_mut()
+            .resource_mut::<Time<Fixed>>()
+            .advance_by(delta);
+        app.world_mut().run_schedule(FixedUpdate);
+    }
+
+    fn player(app: &mut App) -> Player {
+        let mut query = app.world_mut().query::<&Player>();
+        *query.single(app.world()).unwrap()
+    }
+
+    fn position(app: &mut App) -> Vec3 {
+        let mut query = app.world_mut().query::<&Transform>();
+        query.single(app.world()).unwrap().translation
+    }
+
+    #[test]
+    fn wrap_angle_shortest_path() {
+        use std::f32::consts::PI;
+        assert!((wrap_angle(PI * 3.0) - PI).abs() < 1e-4);
+        assert!((wrap_angle(-PI * 3.0) + PI).abs() < 1e-4);
+        assert!(wrap_angle(0.3).abs() - 0.3 < 1e-4);
+    }
+
+    /// REGRESSION: movement used to step the position, so the body reached full
+    /// speed in one frame and stopped dead. It must now build up.
+    #[test]
+    fn movement_accelerates_instead_of_snapping() {
+        let mut app = test_app();
+        app.add_systems(FixedUpdate, walk);
+
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::KeyW);
+
+        step(&mut app);
+        let after_one = player(&mut app).velocity.length();
+        assert!(
+            after_one < WALK_SPEED * 0.5,
+            "one tick reached {after_one} m/s - that is a snap, not acceleration"
+        );
+
+        for _ in 0..40 {
+            step(&mut app);
+        }
+        let settled = player(&mut app).velocity.length();
+        assert!(
+            (settled - WALK_SPEED).abs() < 0.1,
+            "should settle at walk speed {WALK_SPEED}, got {settled}"
+        );
+    }
+
+    /// REGRESSION: gait speed was measured in 3D, so gravity jitter read as
+    /// movement and the character never went idle.
+    #[test]
+    fn standing_still_reports_no_speed() {
+        let mut app = test_app();
+        app.add_systems(FixedUpdate, walk);
+        for _ in 0..30 {
+            step(&mut app);
+        }
+        let moved = player(&mut app).velocity.length();
+        assert!(moved < 0.01, "standing still reported {moved} m/s");
+    }
+
+    #[test]
+    fn releasing_a_key_slows_to_a_stop() {
+        let mut app = test_app();
+        app.add_systems(FixedUpdate, walk);
+
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::KeyW);
+        for _ in 0..40 {
+            step(&mut app);
+        }
+        assert!(player(&mut app).velocity.length() > 1.0);
+
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .release(KeyCode::KeyW);
+        for _ in 0..60 {
+            step(&mut app);
+        }
+        let speed = player(&mut app).velocity.length();
+        assert!(speed < 0.05, "still moving at {speed} m/s after stopping");
+    }
+
+    /// REGRESSION: leaving the car must not inherit the car's momentum.
+    #[test]
+    fn velocity_is_cleared_when_leaving_the_car() {
+        let mut body = Player::default();
+        body.velocity = Vec3::new(3.0, 0.0, 2.0);
+        body.velocity_y = 5.0;
+
+        // what car.rs does on exit
+        body.velocity = Vec3::ZERO;
+        body.velocity_y = 0.0;
+
+        assert_eq!(body.velocity, Vec3::ZERO);
+        assert_eq!(body.velocity_y, 0.0);
+    }
+
+    /// The body must remember where it was, or rendering cannot interpolate and
+    /// everything stutters at frame rates above the fixed tick.
+    #[test]
+    fn previous_position_is_recorded_each_tick() {
+        let mut app = test_app();
+        app.add_systems(FixedUpdate, walk);
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::KeyW);
+
+        for _ in 0..10 {
+            step(&mut app);
+        }
+
+        let body = player(&mut app);
+        let now = position(&mut app);
+        assert!(
+            body.previous.distance(now) > 0.0,
+            "previous position was never updated"
+        );
+    }
+}

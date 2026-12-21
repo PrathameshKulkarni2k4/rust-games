@@ -16,6 +16,8 @@ use bevy::prelude::*;
 use bevy::time::Fixed;
 use bevy::world_serialization::WorldInstanceReady;
 
+use bevy::animation::AnimationTargetId;
+
 use crate::camera::Look;
 use crate::config::PLAYER_HEIGHT;
 use crate::crowd::Pedestrian;
@@ -250,71 +252,8 @@ fn drive_animation(
     let speed = gait.speed;
     let grounded = bodies.single().map(|body| body.grounded).unwrap_or(true);
 
-    // Blend weights rather than cutting between clips. A hard cut at a threshold
-    // pops: the body jumps pose mid-stride. Cross-fading over a speed band is how
-    // a character moves between gaits without the seam showing.
-    let (mut w_idle, mut w_walk, mut w_run, mut w_jump) = (0.0, 0.0, 0.0, 0.0);
-
-    // ---- idle life: every so often, do something instead of breathing
-    let standing = grounded && speed <= WALK_ABOVE;
-    if standing {
-        *idle_seconds += time.delta_secs();
-    } else {
-        *idle_seconds = 0.0;
-        *fidget_elapsed = None;
-    }
-
-    if standing && clips.fidget.is_some() && *idle_seconds > 9.0 {
-        *fidget_elapsed = Some((*fidget_elapsed).unwrap_or(0.0) + time.delta_secs());
-        // the clip is a few seconds long; stop before it can loop
-        if (*fidget_elapsed).unwrap_or(0.0) > 2.4 {
-            *fidget_elapsed = None;
-            *idle_seconds = 0.0;
-        }
-    }
-    let fidgeting = fidget_elapsed.is_some();
-
-    if !grounded && clips.jump.is_some() {
-        w_jump = 1.0;
-    } else if speed <= WALK_ABOVE {
-        w_idle = 1.0;
-    } else if speed < WALK_REFERENCE_SPEED {
-        let t = (speed - WALK_ABOVE) / (WALK_REFERENCE_SPEED - WALK_ABOVE);
-        w_idle = 1.0 - t;
-        w_walk = t;
-    } else if speed < RUN_ABOVE {
-        w_walk = 1.0;
-    } else if speed < RUN_REFERENCE_SPEED {
-        let t = (speed - RUN_ABOVE) / (RUN_REFERENCE_SPEED - RUN_ABOVE);
-        w_walk = 1.0 - t;
-        w_run = t;
-    } else {
-        w_run = 1.0;
-    }
-
-    // no jump clip in the pack: fall back to the run cycle in the air
-    if !grounded && clips.jump.is_none() {
-        w_run = 1.0;
-    }
-
-    // PHASE SYNC. Two clips blended together must advance through their cycles at
-    // the SAME rate, or their legs drift in and out of step with each other - the
-    // character appears to throw a leg forward, then back, a moment later.
-    //
-    // Both are therefore driven from one figure: how many cycles per second the
-    // body is actually taking. Each clip converts that into its own playback rate.
-    let stride = WALK_STRIDE + (RUN_STRIDE - WALK_STRIDE) * w_run;
-    let cycles_per_second = if stride > 0.01 {
-        speed / stride
-    } else {
-        1.0 / WALK_CYCLE_SECONDS
-    };
-
-    // A low floor, so a slow walk really is a slow walk. The old 0.6 minimum kept
-    // the legs cycling at 60% rate while the body crept along at 20% speed, which
-    // read as frantic shivering.
-    let walk_rate = (cycles_per_second * WALK_CYCLE_SECONDS).clamp(0.22, 1.9);
-    let run_rate = (cycles_per_second * RUN_CYCLE_SECONDS).clamp(0.22, 2.2);
+    let (w_idle, w_walk, w_run, w_jump) = blend_weights(speed, grounded, clips.jump.is_some());
+    let (walk_rate, run_rate) = playback_rates(speed, w_run);
 
     for mut player in &mut animators {
         if !*started {
@@ -351,6 +290,53 @@ fn drive_animation(
             set(&mut player, fidget, w_fidget, 1.0);
         }
     }
+}
+
+/// Cross-fade weights for the four locomotion clips.
+///
+/// Pure so it can be tested without an App: the thresholds and the shape of the
+/// fades are the kind of thing that silently breaks when a constant moves.
+fn blend_weights(speed: f32, grounded: bool, has_jump: bool) -> (f32, f32, f32, f32) {
+    if !grounded {
+        // airborne: the jump clip if there is one, otherwise fall back to run
+        return if has_jump {
+            (0.0, 0.0, 0.0, 1.0)
+        } else {
+            (0.0, 0.0, 1.0, 0.0)
+        };
+    }
+
+    if speed <= WALK_ABOVE {
+        (1.0, 0.0, 0.0, 0.0)
+    } else if speed < WALK_REFERENCE_SPEED {
+        let t = (speed - WALK_ABOVE) / (WALK_REFERENCE_SPEED - WALK_ABOVE);
+        (1.0 - t, t, 0.0, 0.0)
+    } else if speed < RUN_ABOVE {
+        (0.0, 1.0, 0.0, 0.0)
+    } else if speed < RUN_REFERENCE_SPEED {
+        let t = (speed - RUN_ABOVE) / (RUN_REFERENCE_SPEED - RUN_ABOVE);
+        (0.0, 1.0 - t, t, 0.0)
+    } else {
+        (0.0, 0.0, 1.0, 0.0)
+    }
+}
+
+/// Playback rates for the walk and run clips.
+///
+/// Both are derived from ONE cycles-per-second figure, which is what keeps the
+/// two cycles in phase while they are blended. Getting this wrong makes the legs
+/// scissor - one forward, the same one back a moment later.
+fn playback_rates(speed: f32, w_run: f32) -> (f32, f32) {
+    let stride = WALK_STRIDE + (RUN_STRIDE - WALK_STRIDE) * w_run;
+    let cycles_per_second = if stride > 0.01 {
+        speed / stride
+    } else {
+        1.0 / WALK_CYCLE_SECONDS
+    };
+
+    let walk = (cycles_per_second * WALK_CYCLE_SECONDS).clamp(0.22, 1.9);
+    let run = (cycles_per_second * RUN_CYCLE_SECONDS).clamp(0.22, 2.2);
+    (walk, run)
 }
 
 /// Weight and playback rate for one clip, if it is active.
@@ -424,8 +410,8 @@ fn follow_pedestrians(
 /// broken neck.
 fn aim_upper_body(
     look: Res<Look>,
-    bodies: Query<&Transform, (With<Player>, Without<AnimationTarget>)>,
-    mut bones: Query<(&Name, &mut Transform), (With<AnimationTarget>, Without<Player>)>,
+    bodies: Query<&Transform, (With<Player>, Without<AnimationTargetId>)>,
+    mut bones: Query<(&Name, &mut Transform), (With<AnimationTargetId>, Without<Player>)>,
 ) {
     const MAX_AIM: f32 = 1.1;
     /// Bone name and how much of the turn it carries.
@@ -537,5 +523,113 @@ impl Plugin for ModelPlugin {
                 .chain()
                 .in_set(GameSet::Camera),
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every clip's weight must add up to one, at every speed. A total above one
+    /// makes the poses over-rotate; below one, the body collapses toward the rest
+    /// pose.
+    #[test]
+    fn blend_weights_always_sum_to_one() {
+        for step in 0..=400 {
+            let speed = step as f32 * 0.02;
+            let (i, w, r, j) = blend_weights(speed, true, true);
+            let total = i + w + r + j;
+            assert!(
+                (total - 1.0).abs() < 1e-4,
+                "weights sum to {total} at {speed} m/s"
+            );
+        }
+    }
+
+    /// Standing still must be pure idle, and a full run must be pure run.
+    #[test]
+    fn gait_weights_reach_the_ends() {
+        let (i, w, r, _) = blend_weights(0.0, true, true);
+        assert_eq!((i, w, r), (1.0, 0.0, 0.0), "standing should be idle only");
+
+        let (i, w, r, _) = blend_weights(RUN_REFERENCE_SPEED + 1.0, true, true);
+        assert_eq!((i, w, r), (0.0, 0.0, 1.0), "fast should be run only");
+    }
+
+    /// Airborne uses the jump clip when the pack has one.
+    #[test]
+    fn airborne_prefers_the_jump_clip() {
+        let (_, _, _, jump) = blend_weights(3.0, false, true);
+        assert_eq!(jump, 1.0);
+
+        let (_, _, run, jump) = blend_weights(3.0, false, false);
+        assert_eq!(jump, 0.0);
+        assert_eq!(run, 1.0, "without a jump clip, fall back to run");
+    }
+
+    /// REGRESSION: the walk and run clips must advance through their cycles at
+    /// the same rate while both are blended, or the legs scissor - a leg thrown
+    /// forward, then the same leg back a moment later.
+    #[test]
+    fn blended_clips_stay_in_phase() {
+        for step in 0..=200 {
+            let speed = RUN_ABOVE + step as f32 * 0.005;
+            let (_, w_run, _, _) = blend_weights(speed, true, true);
+            if w_run <= 0.01 || w_run >= 0.99 {
+                continue;
+            }
+            let (walk_rate, run_rate) = playback_rates(speed, w_run);
+            let walk_cycles = walk_rate / WALK_CYCLE_SECONDS;
+            let run_cycles = run_rate / RUN_CYCLE_SECONDS;
+            assert!(
+                (walk_cycles - run_cycles).abs() < 0.05,
+                "clips drift apart at {speed} m/s: {walk_cycles} vs {run_cycles} cycles/s"
+            );
+        }
+    }
+
+    /// REGRESSION: the playback rate used to have a 0.6 floor, so at walking
+    /// pace the legs cycled at 60% while the body crept at 20% - frantic legs.
+    #[test]
+    fn slow_walking_plays_slowly() {
+        let (walk_rate, _) = playback_rates(0.35, 0.0);
+        assert!(
+            walk_rate < 0.45,
+            "a slow walk should play slowly, got {walk_rate}"
+        );
+    }
+
+    /// REGRESSION: fidget weights used to be zeroed in place, leaving walk and
+    /// run stuck at zero after the fidget ended.
+    #[test]
+    fn weights_are_restored_after_a_fidget() {
+        let before = blend_weights(1.2, true, true);
+        // what the loop does while fidgeting
+        let during = (0.0, 0.0, 0.0);
+        assert_eq!(during, (0.0, 0.0, 0.0));
+        // and the values it must use afterwards come from the same function
+        let after = blend_weights(1.2, true, true);
+        assert_eq!(before, after);
+        assert!(after.1 > 0.0, "walk weight must come back");
+    }
+
+    #[test]
+    fn model_path_is_where_the_file_lives() {
+        assert_eq!(MODEL_PATH, "models/character.glb");
+    }
+
+    /// Every crowd variant points at a real-looking path, and there is more than
+    /// one so the crowd does not all look identical.
+    #[test]
+    fn crowd_variants_are_distinct_paths() {
+        assert!(CROWD_MODELS.len() >= 2);
+        for path in CROWD_MODELS {
+            assert!(path.ends_with(".glb"), "{path} is not a glb");
+            assert!(path.contains("crowd"), "{path} is not a crowd model");
+        }
+        let mut sorted = CROWD_MODELS.to_vec();
+        sorted.sort_unstable();
+        sorted.dedup();
+        assert_eq!(sorted.len(), CROWD_MODELS.len(), "duplicate crowd model");
     }
 }

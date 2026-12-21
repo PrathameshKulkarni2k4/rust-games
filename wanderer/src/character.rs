@@ -482,3 +482,109 @@ impl Plugin for CharacterPlugin {
             .add_systems(Update, animate_character.in_set(GameSet::Camera));
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Forward kinematics, used to check the solver actually reaches its target.
+    fn foot_from_angles(thigh: f32, knee: f32) -> (f32, f32) {
+        let knee_z = -THIGH * thigh.sin();
+        let knee_y = -THIGH * thigh.cos();
+        let shin = thigh - knee;
+        (
+            knee_z - SHIN * shin.sin(),
+            knee_y - SHIN * shin.cos(),
+        )
+    }
+
+    /// The IK solver must place the foot exactly where it was asked. If it does
+    /// not, the legs skate and the character floats.
+    #[test]
+    fn ik_round_trip_is_exact() {
+        for z in [-0.35, -0.2, -0.1, 0.0, 0.1, 0.2, 0.35] {
+            for y in [-0.93, -0.88, -0.82, -0.75, -0.68] {
+                let (thigh, knee) = solve_leg(z, y);
+                let (fz, fy) = foot_from_angles(thigh, knee);
+                assert!(
+                    (fz - z).abs() < 0.01 && (fy - y).abs() < 0.01,
+                    "target ({z}, {y}) solved to ({fz:.3}, {fy:.3})"
+                );
+            }
+        }
+    }
+
+    /// REGRESSION: hip height was measured to the ground, not the ankle, which
+    /// bent every knee 46 degrees - a permanent squat.
+    #[test]
+    fn hip_height_accounts_for_the_ankle() {
+        let standing = hip_for(0.0);
+        let expected = LEG + ANKLE_HEIGHT - BEND_MARGIN;
+        assert!(
+            (standing - expected).abs() < 1e-4,
+            "standing hip {standing} should be {expected}"
+        );
+
+        // and the knee should be nowhere near a squat
+        let (_, knee) = solve_leg(0.0, ANKLE_HEIGHT - standing);
+        let degrees = knee.to_degrees();
+        assert!(
+            (15.0..30.0).contains(&degrees),
+            "standing knee is {degrees:.0} degrees, expected a slight bend"
+        );
+    }
+
+    /// The pelvis must drop as the stride widens, and never ask for a foot the
+    /// leg cannot reach.
+    #[test]
+    fn pelvis_stays_within_reach_at_every_stride() {
+        for step in 0..=40 {
+            let z = step as f32 * 0.01;
+            let hip = hip_for(z);
+            let distance = (z * z + (hip - ANKLE_HEIGHT) * (hip - ANKLE_HEIGHT)).sqrt();
+            assert!(
+                distance <= LEG + 1e-4,
+                "stride {z} needs {distance} m of leg, only have {LEG}"
+            );
+        }
+    }
+
+    /// The stance foot is on the ground; the swing foot is lifted.
+    #[test]
+    fn foot_path_plants_and_lifts() {
+        let duty = 0.61;
+        let half = 0.3;
+
+        for step in 0..20 {
+            let p = step as f32 / 20.0 * duty;
+            let (_, lift) = foot_path(p, half, duty, STEP_HEIGHT);
+            assert_eq!(lift, 0.0, "stance foot must be on the ground at p={p}");
+        }
+
+        let (_, lift) = foot_path(duty + (1.0 - duty) * 0.5, half, duty, STEP_HEIGHT);
+        assert!(lift > 0.0, "swing foot should be lifted");
+    }
+
+    /// REGRESSION: the foot used to be centred on the ankle, so it sank 6 cm
+    /// into the road.
+    #[test]
+    fn ankle_sits_above_the_sole() {
+        assert!(ANKLE_HEIGHT > 0.0);
+        let (thigh, knee) = solve_leg(0.0, ANKLE_HEIGHT - hip_for(0.0));
+        let (_, ankle_y) = foot_from_angles(thigh, knee);
+        let sole = hip_for(0.0) + ankle_y - ANKLE_HEIGHT;
+        assert!(sole.abs() < 0.005, "sole is at {sole} m, should be 0");
+    }
+
+    /// The foot must never dip below the ground through the whole cycle.
+    #[test]
+    fn foot_never_penetrates_the_ground() {
+        let duty = 0.61;
+        let half = 0.3;
+        for step in 0..100 {
+            let p = step as f32 / 100.0;
+            let (_, lift) = foot_path(p, half, duty, STEP_HEIGHT);
+            assert!(lift >= 0.0, "foot went {lift} below ground at p={p}");
+        }
+    }
+}

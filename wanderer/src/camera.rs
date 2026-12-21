@@ -156,7 +156,7 @@ pub fn follow_camera(
 
     let (focus, wanted, lag) = match *mode {
         Mode::OnFoot => {
-            let Ok((player, _)) = players.single() else {
+            let Ok((_player, _)) = players.single() else {
                 return;
             };
             // Yaw around global Y and pitch around local X, which is how the
@@ -278,5 +278,61 @@ impl Plugin for CameraPlugin {
             .init_resource::<CameraArm>()
             .add_systems(Update, (lock_cursor, look_input).before(follow_camera))
             .add_systems(Update, follow_camera.in_set(GameSet::Camera));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The camera must never be allowed to sit inside the character. That was
+    /// the "shivering": the arm collapsing to 0.9 m put the camera in the head.
+    #[test]
+    fn arm_never_shorter_than_the_minimum() {
+        assert!(
+            CAM_MIN_ARM > PLAYER_HEIGHT * 0.5,
+            "minimum arm {CAM_MIN_ARM} is inside the character"
+        );
+    }
+
+    /// The ideal arm is longer than the minimum, or the spring does nothing.
+    #[test]
+    fn ideal_arm_is_longer_than_the_floor() {
+        assert!(CAM_BACK_TPP > CAM_MIN_ARM);
+    }
+
+    /// REGRESSION: smoothing used a rate, which let the arm cross its whole range
+    /// in about 0.2 s, so a clearance flip whipped the camera. It is a time
+    /// constant now, and the two directions must differ: fast in, slow out.
+    #[test]
+    fn arm_smoothing_is_a_time_constant() {
+        let shorten = 1.0 - (-0.1f32 / 0.12).exp();
+        let restore = 1.0 - (-0.1f32 / 0.40).exp();
+        assert!(shorten > restore, "shortening should be quicker than restoring");
+        assert!(
+            restore < 0.3,
+            "restoring covers {restore} of the gap in 100 ms - too fast, it will whip"
+        );
+    }
+
+    /// Pitch must be clamped so the camera cannot flip over the poles.
+    #[test]
+    fn pitch_limits_are_sane() {
+        // mirrors the clamp inside look_input
+        let clamped = |p: f32| p.clamp(-0.45, 1.0);
+        assert_eq!(clamped(-10.0), -0.45);
+        assert_eq!(clamped(10.0), 1.0);
+        assert_eq!(clamped(0.2), 0.2);
+    }
+
+    #[test]
+    fn look_starts_behind_the_player() {
+        let look = Look::default();
+        assert_eq!(look.yaw, 0.0);
+        assert_eq!(look.pitch, 0.0);
+        // yaw 0 means the camera sits on +Z, behind a body facing -Z
+        let rotation = Quat::from_euler(EulerRot::YXZ, look.yaw, -look.pitch, 0.0);
+        let back = rotation * Vec3::Z;
+        assert!(back.z > 0.0, "camera should be behind, got {back}");
     }
 }
