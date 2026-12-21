@@ -392,7 +392,20 @@ fn spawn_pedestrians(
 
                 let from = Vec3::new(x, 0.9, z) - axis * reach;
                 let to = Vec3::new(x, 0.9, z) + axis * reach;
-                if !clear(from.x, from.z) || !clear(to.x, to.z) {
+
+                // Sample the WHOLE strip, not just its ends. Checking only the two
+                // endpoints let a building in the middle of the path through, and
+                // pedestrians walked straight into it.
+                let mut blocked = false;
+                for step in 0..=6 {
+                    let t = step as f32 / 6.0;
+                    let point = from.lerp(to, t);
+                    if !clear(point.x, point.z) {
+                        blocked = true;
+                        break;
+                    }
+                }
+                if blocked {
                     continue;
                 }
 

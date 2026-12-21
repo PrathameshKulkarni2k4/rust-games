@@ -80,7 +80,14 @@ struct PlayOnLoad {
     graph: Handle<AnimationGraph>,
     clips: Clips,
     start: AnimationNodeIndex,
+    /// The player is driven by a state machine; a pedestrian just walks.
+    is_player: bool,
 }
+
+/// Marks a crowd member's animation player so the player's state machine leaves
+/// it alone.
+#[derive(Component)]
+struct CrowdAnimator;
 
 /// Whether the model file is really there.
 ///
@@ -177,6 +184,7 @@ fn build_when_ready(
                 graph: graph.clone(),
                 clips,
                 start: clips.idle,
+                is_player: true,
             },
         ))
         .observe(start_animation);
@@ -196,9 +204,14 @@ fn start_animation(
     for child in children.iter_descendants(ready.entity) {
         if let Ok(mut player) = players.get_mut(child) {
             player.play(play.start).repeat();
+            let marker = if play.is_player {
+                CharacterAnimator
+            } else {
+                CrowdAnimator
+            };
             commands
                 .entity(child)
-                .insert((AnimationGraphHandle(play.graph.clone()), CharacterAnimator));
+                .insert((AnimationGraphHandle(play.graph.clone()), marker));
         }
     }
 }
@@ -206,7 +219,10 @@ fn start_animation(
 fn drive_animation(
     gait: Res<crate::character::Gait>,
     bodies: Query<&Player>,
-    pending: Query<&PlayOnLoad>,
+    // With<CharacterModel> matters: once the crowd exists there are 31 entities
+    // with PlayOnLoad, so single() would fail and the player would never leave
+    // its opening clip - a character sliding around in idle.
+    pending: Query<&PlayOnLoad, With<CharacterModel>>,
     mut animators: Query<&mut AnimationPlayer, With<CharacterAnimator>>,
     mut current: Local<Option<u8>>,
 ) {
@@ -304,6 +320,7 @@ fn attach_crowd_models(
                     clips: shared.clips,
                     // pedestrians are always walking; the strip logic moves them
                     start: shared.clips.walk,
+                    is_player: false,
                 },
             ))
             .observe(start_animation);
