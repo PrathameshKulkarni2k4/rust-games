@@ -122,6 +122,7 @@ pub fn follow_camera(
     time: Res<Time>,
     look: Res<Look>,
     mut arm: ResMut<CameraArm>,
+    mut blocked_for: Local<u32>,
     fixed: Res<Time<Fixed>>,
     feedback: Res<Feedback>,
     players: Query<(&Transform, &Player), (Without<ThirdPersonCamera>, Without<Car>)>,
@@ -171,7 +172,22 @@ pub fn follow_camera(
             // not the position, so grazing geometry slides the camera in and out
             // instead of jittering between two answers every frame.
             let ideal_length = CAM_BACK_TPP;
-            let blocked = arm_length(focus + shoulder, back, ideal_length, &obstacles, car_box);
+            let measured = arm_length(focus + shoulder, back, ideal_length, &obstacles, car_box);
+
+            // Turning sweeps the camera ray across geometry, so the clearance test
+            // flips blocked/clear several times a second. Requiring an obstruction
+            // to persist before the arm reacts removes that: the camera glides
+            // through a turn instead of being yanked in and out.
+            if measured < ideal_length - 0.05 {
+                *blocked_for += 1;
+            } else {
+                *blocked_for = 0;
+            }
+            let blocked = if *blocked_for >= 2 {
+                measured
+            } else {
+                ideal_length
+            };
 
             // Smooth the arm with a fixed TIME CONSTANT rather than a rate.
             //
@@ -181,7 +197,7 @@ pub fn follow_camera(
             // clear every few frames and the camera chased each flip - the
             // character filling a third of the screen, then a sixth, then a
             // third. That was the shivering, and it was never the character.
-            let time_constant = if blocked < arm.length { 0.06 } else { 0.35 };
+            let time_constant = if blocked < arm.length { 0.12 } else { 0.40 };
             let smoothing = 1.0 - (-time.delta_secs() / time_constant).exp();
             arm.length += (blocked - arm.length) * smoothing;
             arm.length = arm.length.clamp(CAM_MIN_ARM, CAM_BACK_TPP);

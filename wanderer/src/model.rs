@@ -414,6 +414,8 @@ fn follow_pedestrians(
 pub fn follow_player(
     mode: Res<Mode>,
     fixed: Res<Time<Fixed>>,
+    time: Res<Time>,
+    mut smoothed_lean: Local<(f32, f32)>,
     players: Query<(&Transform, &Player), Without<CharacterModel>>,
     mut models: Query<(&mut Transform, &mut Visibility), (With<CharacterModel>, Without<Player>)>,
 ) {
@@ -431,8 +433,16 @@ pub fn follow_player(
     // broken.
     let forward = player.rotation * Vec3::NEG_Z;
     let along = body.acceleration.dot(forward);
-    let pitch = (-along * 0.006).clamp(-0.10, 0.10);
-    let roll = (body.turn_speed * 0.030).clamp(-0.16, 0.16);
+
+    // Acceleration and turn speed are computed once per fixed step, so driving
+    // the lean straight from them steps 64 times a second - visible as shivering
+    // only while turning, because that is when the roll term is non-zero.
+    let smoothing = 1.0 - (-time.delta_secs() / 0.09).exp();
+    smoothed_lean.0 += (along - smoothed_lean.0) * smoothing;
+    smoothed_lean.1 += (body.turn_speed - smoothed_lean.1) * smoothing;
+
+    let pitch = (-smoothed_lean.0 * 0.006).clamp(-0.10, 0.10);
+    let roll = (smoothed_lean.1 * 0.030).clamp(-0.16, 0.16);
 
     // Interpolate between fixed steps exactly as the camera does, or the model
     // stutters against a smoothly moving camera.
