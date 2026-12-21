@@ -5,7 +5,7 @@ use bevy::time::Fixed;
 
 use crate::camera::Look;
 use crate::config::*;
-use crate::shared::{on_foot, GameSet, Mode};
+use crate::shared::{on_foot, GameSet};
 use crate::ui::playing;
 
 #[derive(Component)]
