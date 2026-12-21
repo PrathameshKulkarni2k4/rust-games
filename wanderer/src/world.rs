@@ -86,6 +86,22 @@ impl Rng {
     }
 }
 
+/// The real streets of Budhwar Peth, as road segments, for everything that places
+/// things along a road: lamps, pedestrians, shards and lane paint.
+fn budhwar_roads() -> Vec<crate::peth::Road> {
+    use crate::budhwar_streets::{width_for, BUDHWAR_STREETS};
+    BUDHWAR_STREETS
+        .iter()
+        .map(|&(x1, z1, x2, z2, kind)| {
+            crate::peth::Road::new(
+                Vec2::new(x1, z1),
+                Vec2::new(x2, z2),
+                width_for(kind),
+            )
+        })
+        .collect()
+}
+
 /// Five shard positions along the roads, picked from the run's seed so no two
 /// runs are the same hunt.
 ///
@@ -93,10 +109,10 @@ impl Rng {
 /// they sit on the roads themselves - which is also where you would actually
 /// find something dropped.
 pub fn shard_positions(seed: u64) -> Vec<Vec3> {
-    use crate::peth::{road_network, SECONDARY};
+    use crate::peth::SECONDARY;
 
     let mut rng = Rng(seed.wrapping_mul(31).wrapping_add(7));
-    let roads: Vec<_> = road_network()
+    let roads: Vec<_> = budhwar_roads()
         .into_iter()
         .filter(|road| road.width >= SECONDARY && road.length() > 20.0)
         .collect();
@@ -145,7 +161,7 @@ fn spawn_street_furniture(
     let mut lit = 0;
     let mut index = 0;
 
-    for road in crate::peth::road_network() {
+    for road in budhwar_roads() {
         if road.width < crate::peth::SECONDARY {
             continue;
         }
@@ -321,7 +337,7 @@ fn spawn_pedestrians(
     let mut rng = Rng(seed ^ 0x51ED_2701);
     let mut placed = 0;
 
-    for road in crate::peth::road_network() {
+    for road in budhwar_roads() {
         if placed >= MAX_PEDS {
             break;
         }
@@ -384,7 +400,7 @@ fn spawn_pedestrians(
 }
 
 fn spawn_road_paint(commands: &mut Commands, art: &Art) {
-    for road in crate::peth::road_network() {
+    for road in budhwar_roads() {
         if road.width < crate::peth::SECONDARY {
             continue;
         }
@@ -432,6 +448,7 @@ pub fn spawn_shards(commands: &mut Commands, art: &Art, positions: &[Vec3]) {
 /// Each building is four pieces: a plinth, a body, a shopfront band on the wider
 /// roads, and a parapet or rooftop tank. Heights rise toward the peth centre and
 /// along the wider roads, so the skyline has a shape instead of a noise field.
+#[allow(dead_code)]
 fn spawn_peth(
     commands: &mut Commands,
     art: &Art,
@@ -653,6 +670,261 @@ fn spawn_peth(
 
 }
 
+/// Budhwar Peth, from its real streets.
+///
+/// `budhwar_streets.rs` holds 238 segments decoded from 49 walking routes through
+/// the actual peth. This builds the roads along them and lines every road with
+/// buildings, so the street pattern you walk is the real one.
+///
+/// Landmark positions are projected from real latitude and longitude with the
+/// same transform the streets used, but the coordinates themselves are approximate
+/// - the place lookup was rate limited - so treat them as within a street or two.
+fn spawn_budhwar(
+    commands: &mut Commands,
+    art: &Art,
+    rng: &mut Rng,
+    buildings: &mut Vec<(f32, f32, f32, f32)>,
+) {
+    use crate::budhwar_streets::{width_for, BUDHWAR_STREETS};
+
+    // ---- the streets themselves
+    for &(x1, z1, x2, z2, kind) in BUDHWAR_STREETS {
+        let width = width_for(kind);
+        let from = Vec2::new(x1, z1);
+        let to = Vec2::new(x2, z2);
+        let length = from.distance(to);
+        if length < 0.5 {
+            continue;
+        }
+        let mid = (from + to) * 0.5;
+        let direction = (to - from) / length;
+        let normal = Vec2::new(-direction.y, direction.x);
+        let yaw = (to.x - from.x).atan2(to.y - from.y);
+
+        commands.spawn((
+            Mesh3d(art.cube.clone()),
+            MeshMaterial3d(art.asphalt.clone()),
+            Transform::from_xyz(mid.x, 0.04, mid.y)
+                .with_rotation(Quat::from_rotation_y(yaw))
+                .with_scale(Vec3::new(width, 0.08, length + 0.4)),
+            CityEntity,
+        ));
+
+        // kerbs on anything wider than a galli
+        if kind >= 1 {
+            for hand in [-1.0f32, 1.0] {
+                let at = mid + normal * hand * (width * 0.5 + 0.45);
+                commands.spawn((
+                    Mesh3d(art.cube.clone()),
+                    MeshMaterial3d(art.pavement.clone()),
+                    Transform::from_xyz(at.x, 0.1, at.y)
+                        .with_rotation(Quat::from_rotation_y(yaw))
+                        .with_scale(Vec3::new(0.9, 0.2, length + 0.4)),
+                    CityEntity,
+                ));
+            }
+        }
+    }
+
+    // ---- buildings lining those streets
+    let mut placed: Vec<(Vec2, f32)> = Vec::new();
+    let mut budget = 520;
+
+    for &(x1, z1, x2, z2, kind) in BUDHWAR_STREETS {
+        if budget <= 0 {
+            break;
+        }
+        // gallis are too narrow to line with full buildings; let the wider
+        // streets carry the frontage
+        if kind == 0 && rng.next() < 0.65 {
+            continue;
+        }
+
+        let width = width_for(kind);
+        let from = Vec2::new(x1, z1);
+        let to = Vec2::new(x2, z2);
+        let length = from.distance(to);
+        if length < 7.0 {
+            continue;
+        }
+        let direction = (to - from) / length;
+        let normal = Vec2::new(-direction.y, direction.x);
+        let yaw = (to.x - from.x).atan2(to.y - from.y);
+
+        for hand in [-1.0f32, 1.0] {
+            let mut along = rng.range(0.0, 2.0);
+
+            while along < length && budget > 0 {
+                let frontage = rng.range(4.5, 7.0);
+                let depth = rng.range(9.0, 15.0);
+                let at_along = along + frontage * 0.5;
+                along += frontage + rng.range(0.15, 1.0);
+                if at_along > length {
+                    break;
+                }
+
+                let setback = if kind >= 1 { 1.8 } else { 0.6 };
+                let base = from + direction * at_along;
+                let spot = base + normal * hand * (width * 0.5 + setback + depth * 0.5);
+
+                if spot.x.abs() > WORLD_HALF - 6.0 || spot.y.abs() > WORLD_HALF - 6.0 {
+                    continue;
+                }
+                if placed
+                    .iter()
+                    .any(|(other, reach)| other.distance(spot) < reach + depth * 0.45)
+                {
+                    continue;
+                }
+
+                // Budhwar is dense and low: three to five floors, with the odd
+                // taller block on the wider streets
+                let tall = if kind >= 1 && rng.next() < 0.22 { 1.7 } else { 1.0 };
+                let height = rng.range(6.0, 15.0) * tall;
+
+                let material = match (rng.next() * 4.0) as i32 {
+                    0 => art.concrete.clone(),
+                    1 => art.brick.clone(),
+                    2 => art.stone.clone(),
+                    _ => art.concrete.clone(),
+                };
+
+                // plinth
+                commands.spawn((
+                    Mesh3d(art.cube.clone()),
+                    MeshMaterial3d(art.stone.clone()),
+                    Transform::from_xyz(spot.x, 0.3, spot.y)
+                        .with_rotation(Quat::from_rotation_y(yaw))
+                        .with_scale(Vec3::new(frontage + 0.5, 0.6, depth + 0.5)),
+                    CityEntity,
+                ));
+                // body
+                commands.spawn((
+                    Mesh3d(art.cube.clone()),
+                    MeshMaterial3d(material),
+                    Transform::from_xyz(spot.x, 0.6 + height * 0.5, spot.y)
+                        .with_rotation(Quat::from_rotation_y(yaw))
+                        .with_scale(Vec3::new(frontage, height, depth)),
+                    Obstacle {
+                        half: Vec3::new(frontage * 0.5, height * 0.5, depth * 0.5),
+                    },
+                    CityEntity,
+                ));
+                // shopfront on the ground floor of the commercial streets
+                if kind >= 1 {
+                    commands.spawn((
+                        Mesh3d(art.cube.clone()),
+                        MeshMaterial3d(art.brick.clone()),
+                        Transform::from_xyz(spot.x, 0.6 + 1.6, spot.y)
+                            .with_rotation(Quat::from_rotation_y(yaw))
+                            .with_scale(Vec3::new(frontage + 0.3, 3.2, depth + 0.3)),
+                        CityEntity,
+                    ));
+                }
+                // parapet or rooftop tank, so the roofline is not a flat line
+                let top = 0.6 + height;
+                if rng.next() < 0.6 {
+                    commands.spawn((
+                        Mesh3d(art.cube.clone()),
+                        MeshMaterial3d(art.stone.clone()),
+                        Transform::from_xyz(spot.x, top + 0.35, spot.y)
+                            .with_rotation(Quat::from_rotation_y(yaw))
+                            .with_scale(Vec3::new(frontage + 0.4, 0.7, depth + 0.4)),
+                        CityEntity,
+                    ));
+                } else {
+                    commands.spawn((
+                        Mesh3d(art.cube.clone()),
+                        MeshMaterial3d(art.lamp_metal.clone()),
+                        Transform::from_xyz(spot.x, top + 0.9, spot.y)
+                            .with_rotation(Quat::from_rotation_y(yaw))
+                            .with_scale(Vec3::new(frontage * 0.3, 1.8, depth * 0.3)),
+                        CityEntity,
+                    ));
+                }
+
+                budget -= 1;
+                placed.push((spot, depth * 0.5));
+                buildings.push((spot.x, spot.y, frontage * 0.5, depth * 0.5));
+            }
+        }
+    }
+
+    // ---- landmarks, projected from real coordinates
+    spawn_budhwar_landmarks(commands, art, buildings);
+}
+
+/// The landmark positions, in game metres, from their real latitude and longitude.
+const BUDHWAR_LANDMARKS: &[(&str, f32, f32, u8)] = &[
+    // name, x, z, kind (0 temple, 1 heritage site, 2 chowk)
+    ("Dagdusheth Ganpati", -71.0, 97.0, 0),
+    ("Shaniwar Wada", -129.0, -97.0, 1),
+    ("Appa Balwant Chowk", -13.0, 163.0, 2),
+    ("Tambdi Jogeshwari", -156.0, 152.0, 0),
+    ("Bhide Wada", -92.0, 205.0, 1),
+    ("Belbaug Vishnu", -3.0, 196.0, 0),
+];
+
+fn spawn_budhwar_landmarks(
+    commands: &mut Commands,
+    art: &Art,
+    buildings: &mut Vec<(f32, f32, f32, f32)>,
+) {
+    for &(name, x, z, kind) in BUDHWAR_LANDMARKS {
+        let mut put = |offset: Vec3, size: Vec3, material: Handle<StandardMaterial>| {
+            commands.spawn((
+                Mesh3d(art.cube.clone()),
+                MeshMaterial3d(material),
+                Transform::from_xyz(x + offset.x, size.y * 0.5 + offset.y, z + offset.z)
+                    .with_scale(size),
+                Obstacle {
+                    half: Vec3::new(size.x * 0.5, size.y * 0.5, size.z * 0.5),
+                },
+                CityEntity,
+            ));
+        };
+
+        match kind {
+            // a temple: plinth, sanctum, three-stage shikhara, lit top
+            0 => {
+                put(Vec3::ZERO, Vec3::new(15.0, 1.4, 15.0), art.stone.clone());
+                put(Vec3::new(0.0, 1.4, 0.0), Vec3::new(9.0, 6.0, 9.0), art.stone.clone());
+                put(Vec3::new(0.0, 7.4, 0.0), Vec3::new(7.0, 2.6, 7.0), art.brick.clone());
+                put(Vec3::new(0.0, 10.0, 0.0), Vec3::new(4.6, 2.2, 4.6), art.brick.clone());
+                put(Vec3::new(0.0, 12.2, 0.0), Vec3::new(2.4, 2.0, 2.4), art.lamp_glass.clone());
+                buildings.push((x, z, 7.5, 7.5));
+            }
+            // a heritage site: walled compound with corner towers
+            1 => {
+                let span = 26.0;
+                let wall = 7.0;
+                let thick = 1.4;
+                put(Vec3::new(0.0, 0.0, -span * 0.5), Vec3::new(span, wall, thick), art.stone.clone());
+                put(Vec3::new(0.0, 0.0, span * 0.5), Vec3::new(span, wall, thick), art.stone.clone());
+                put(Vec3::new(-span * 0.5, 0.0, 0.0), Vec3::new(thick, wall, span), art.stone.clone());
+                put(Vec3::new(span * 0.5, 0.0, 0.0), Vec3::new(thick, wall, span), art.stone.clone());
+                for (sx, sz) in [(-1.0, -1.0), (-1.0, 1.0), (1.0, -1.0), (1.0, 1.0)] {
+                    put(
+                        Vec3::new(sx * span * 0.5, 0.0, sz * span * 0.5),
+                        Vec3::new(3.6, 11.0, 3.6),
+                        art.stone.clone(),
+                    );
+                }
+                buildings.push((x, z, span * 0.5, span * 0.5));
+            }
+            // a chowk: open junction, marked by a low plinth and a lamp post
+            _ => {
+                put(Vec3::ZERO, Vec3::new(10.0, 0.5, 10.0), art.pavement.clone());
+                put(Vec3::new(0.0, 0.5, 0.0), Vec3::new(0.5, 9.0, 0.5), art.lamp_metal.clone());
+                put(Vec3::new(0.0, 9.0, 0.0), Vec3::new(1.6, 0.6, 1.6), art.lamp_glass.clone());
+                buildings.push((x, z, 5.0, 5.0));
+            }
+        }
+
+        let _ = name;
+    }
+}
+
 /// The city: the river on the west, then every peth.
 pub fn spawn_city(commands: &mut Commands, art: &Art, seed: u64) -> Vec<(f32, f32, f32, f32)> {
     let mut rng = Rng(seed);
@@ -676,7 +948,7 @@ pub fn spawn_city(commands: &mut Commands, art: &Art, seed: u64) -> Vec<(f32, f3
     ));
 
     // arterials from the fort, drawn once for the whole city
-    for road in crate::peth::road_network() {
+    for road in budhwar_roads() {
         if road.width < crate::peth::SECONDARY {
             continue;
         }
@@ -696,9 +968,9 @@ pub fn spawn_city(commands: &mut Commands, art: &Art, seed: u64) -> Vec<(f32, f3
         ));
     }
 
-    for peth in crate::peth::Peth::all() {
-        spawn_peth(commands, art, peth, &mut rng, &mut buildings);
-    }
+    // Budhwar Peth, from its real streets. The other peths are still procedural
+    // and will be added the same way, one at a time.
+    spawn_budhwar(commands, art, &mut rng, &mut buildings);
 
     buildings
 }
@@ -1114,8 +1386,8 @@ mod tests {
     /// a building or out in the river would be unreachable.
     #[test]
     fn shards_sit_on_a_road() {
-        use crate::peth::{road_network, SECONDARY};
-        let roads: Vec<_> = road_network()
+        use crate::peth::SECONDARY;
+        let roads: Vec<_> = budhwar_roads()
             .into_iter()
             .filter(|road| road.width >= SECONDARY)
             .collect();
