@@ -515,7 +515,7 @@ fn spawn_landmark(
 ) {
     use crate::district::District;
 
-    let mut block = |commands: &mut Commands,
+    let block = |commands: &mut Commands,
                      material: &Handle<StandardMaterial>,
                      offset: Vec3,
                      size: Vec3,

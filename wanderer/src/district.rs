@@ -10,8 +10,6 @@
 //! world is 465 m across - about a tenth of real Pune, which is the scale at
 //! which landmarks still read and the whole thing still runs.
 
-use bevy::prelude::*;
-
 use crate::config::*;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

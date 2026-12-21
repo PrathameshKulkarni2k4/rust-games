@@ -255,6 +255,25 @@ fn drive_animation(
     let (w_idle, w_walk, w_run, w_jump) = blend_weights(speed, grounded, clips.jump.is_some());
     let (walk_rate, run_rate) = playback_rates(speed, w_run);
 
+    // ---- idle life: every so often, do something instead of breathing
+    let standing = grounded && speed <= WALK_ABOVE;
+    if standing {
+        *idle_seconds += time.delta_secs();
+    } else {
+        *idle_seconds = 0.0;
+        *fidget_elapsed = None;
+    }
+
+    if standing && clips.fidget.is_some() && *idle_seconds > 9.0 {
+        *fidget_elapsed = Some((*fidget_elapsed).unwrap_or(0.0) + time.delta_secs());
+        // the clip is a few seconds long; stop before it can loop
+        if (*fidget_elapsed).unwrap_or(0.0) > 2.4 {
+            *fidget_elapsed = None;
+            *idle_seconds = 0.0;
+        }
+    }
+    let fidgeting = fidget_elapsed.is_some();
+
     for mut player in &mut animators {
         if !*started {
             player.play(clips.idle).repeat();
