@@ -6,6 +6,7 @@
 //! in screen space and need no projection maths.
 
 use bevy::prelude::*;
+use bevy::ui::ui_transform::UiTransform;
 
 use crate::config::*;
 use crate::player::Player;
@@ -48,25 +49,36 @@ pub fn setup_minimap(mut commands: Commands) {
             crate::mapview::MinimapPanel,
         ))
         .with_children(|panel| {
-            // the real street pattern, so the panel is a map and not a radar
-            for (index, &(x1, z1, x2, z2, kind)) in
-                crate::budhwar_streets::BUDHWAR_STREETS.iter().enumerate()
-            {
-                if index % 5 != 0 {
+            // The real street pattern, drawn as rectangles at their true angle,
+            // so the panel is a map and not a radar.
+            for &(x1, z1, x2, z2, kind) in crate::budhwar_streets::BUDHWAR_STREETS.iter() {
+                let (ax, az) = to_map_point(x1, z1);
+                let (bx, bz) = to_map_point(x2, z2);
+                let dx = bx - ax;
+                let dz = bz - az;
+                let length = (dx * dx + dz * dz).sqrt();
+                if length < 0.4 {
                     continue;
                 }
-                let (mx, mz) = to_map((x1 + x2) * 0.5, (z1 + z2) * 0.5);
-                let size = if kind >= 1 { 2.0 } else { 1.2 };
+                let thickness = match kind {
+                    2 => 1.8,
+                    1 => 1.1,
+                    _ => 0.6,
+                };
                 panel.spawn((
                     Node {
                         position_type: PositionType::Absolute,
-                        left: px(mx),
-                        top: px(mz),
-                        width: px(size),
-                        height: px(size),
+                        left: px((ax + bx) * 0.5 - length * 0.5),
+                        top: px((az + bz) * 0.5 - thickness * 0.5),
+                        width: px(length),
+                        height: px(thickness),
                         ..default()
                     },
-                    BackgroundColor(Color::srgba(0.62, 0.60, 0.52, 0.85)),
+                    UiTransform {
+                        rotation: Rot2::radians(dz.atan2(dx)),
+                        ..UiTransform::IDENTITY
+                    },
+                    BackgroundColor(Color::srgba(0.70, 0.66, 0.54, 0.9)),
                 ));
             }
 
@@ -106,6 +118,12 @@ fn spawn_dot(
 ///
 /// The map is centred on you and rotates with your heading, so "up" on the panel
 /// is always the way you are facing. A fixed north-up map is unreadable at speed.
+/// Unclamped projection, for drawing shapes that may run off the panel.
+fn to_map_point(x: f32, z: f32) -> (f32, f32) {
+    let scale = MINIMAP_SIZE / (WORLD_HALF * 2.0);
+    ((x + WORLD_HALF) * scale, (z + WORLD_HALF) * scale)
+}
+
 fn to_map(x: f32, z: f32) -> (f32, f32) {
     // the whole city, north-up, so the panel is a map rather than a peephole
     let scale = MINIMAP_SIZE / (WORLD_HALF * 2.0);

@@ -1,23 +1,21 @@
 //! The full-screen map, and the street outline the minimap draws.
 //!
-//! Two things, one geometry: the minimap is a small panel with the real street
-//! pattern in it, and pressing M (or clicking the minimap) opens the same map
-//! across the whole screen, the way a big open-world game does.
+//! The map is drawn from the same data the world is built from: every OSM road
+//! segment becomes a thin rectangle at its real angle, and every OSM building
+//! footprint becomes a filled rectangle at its real angle. That is what makes it
+//! read as a map rather than a scatter of dots.
 //!
-//! Roads are drawn as dots rather than lines. A rotated UI rectangle needs a UI
-//! transform, and a dot needs nothing - at map scale the difference is invisible.
+//! Open with M, close with M or Escape, or click the minimap.
 
 use bevy::prelude::*;
+use bevy::ui::ui_transform::UiTransform;
 
 use crate::config::*;
 use crate::player::Player;
 use crate::shared::GameSet;
 
-/// Where the map panel sits and how big it is, in pixels. The world is square, so
-/// the panel is too.
-const MAP_PANEL: f32 = 760.0;
-/// The minimap's own size, matching the panel in minimap.rs.
-const MINI_PANEL: f32 = 168.0;
+/// Size of the full-screen map panel, in pixels. The world is square, so this is.
+const MAP_PANEL: f32 = 780.0;
 
 #[derive(Resource, Default)]
 pub struct MapView {
@@ -40,6 +38,10 @@ fn to_panel(x: f32, z: f32, panel: f32) -> (f32, f32) {
     ((x + WORLD_HALF) * scale, (z + WORLD_HALF) * scale)
 }
 
+fn scale_for(panel: f32) -> f32 {
+    panel / (WORLD_HALF * 2.0)
+}
+
 pub fn setup_map(mut commands: Commands) {
     commands
         .spawn((
@@ -51,10 +53,10 @@ pub fn setup_map(mut commands: Commands) {
                 height: Val::Percent(100.0),
                 justify_content: JustifyContent::Center,
                 align_items: AlignItems::Center,
+                display: Display::None,
                 ..default()
             },
             BackgroundColor(Color::srgba(0.02, 0.03, 0.05, 0.94)),
-            Visibility::Hidden,
             MapOverlay,
         ))
         .with_children(|root| {
@@ -65,36 +67,72 @@ pub fn setup_map(mut commands: Commands) {
                     position_type: PositionType::Relative,
                     ..default()
                 },
-                BackgroundColor(Color::srgb(0.06, 0.07, 0.09)),
+                BackgroundColor(Color::srgb(0.10, 0.11, 0.13)),
             ))
             .with_children(|map| {
-                // streets: every third segment is enough to read the pattern
-                for (index, &(x1, z1, x2, z2, kind)) in
-                    crate::budhwar_streets::BUDHWAR_STREETS.iter().enumerate()
+                let scale = scale_for(MAP_PANEL);
+
+                // ---- buildings, filled, at their real angle
+                for &(x, z, width, depth, _height, rotation) in
+                    crate::budhwar_buildings::BUDHWAR_BUILDINGS.iter()
                 {
-                    if index % 3 != 0 {
-                        continue;
-                    }
-                    let (px, pz) = to_panel((x1 + x2) * 0.5, (z1 + z2) * 0.5, MAP_PANEL);
-                    let size = if kind >= 1 { 3.0 } else { 1.6 };
+                    let (px, pz) = to_panel(x, z, MAP_PANEL);
+                    let w = (width * scale).max(1.2);
+                    let d = (depth * scale).max(1.2);
                     map.spawn((
                         Node {
                             position_type: PositionType::Absolute,
-                            left: Val::Px(px),
-                            top: Val::Px(pz),
-                            width: Val::Px(size),
-                            height: Val::Px(size),
+                            left: Val::Px(px - w * 0.5),
+                            top: Val::Px(pz - d * 0.5),
+                            width: Val::Px(w),
+                            height: Val::Px(d),
                             ..default()
                         },
-                        BackgroundColor(if kind >= 2 {
-                            Color::srgb(0.72, 0.66, 0.50)
-                        } else {
-                            Color::srgb(0.46, 0.44, 0.38)
+                        UiTransform {
+                            rotation: Rot2::radians(rotation),
+                            ..UiTransform::IDENTITY
+                        },
+                        BackgroundColor(Color::srgb(0.26, 0.27, 0.30)),
+                    ));
+                }
+
+                // ---- roads, drawn over the buildings so the streets read
+                for &(x1, z1, x2, z2, kind) in crate::budhwar_streets::BUDHWAR_STREETS.iter() {
+                    let (ax, az) = to_panel(x1, z1, MAP_PANEL);
+                    let (bx, bz) = to_panel(x2, z2, MAP_PANEL);
+                    let dx = bx - ax;
+                    let dz = bz - az;
+                    let length = (dx * dx + dz * dz).sqrt();
+                    if length < 0.8 {
+                        continue;
+                    }
+                    let thickness = match kind {
+                        2 => 4.0,
+                        1 => 2.4,
+                        _ => 1.2,
+                    };
+                    map.spawn((
+                        Node {
+                            position_type: PositionType::Absolute,
+                            left: Val::Px((ax + bx) * 0.5 - length * 0.5),
+                            top: Val::Px((az + bz) * 0.5 - thickness * 0.5),
+                            width: Val::Px(length),
+                            height: Val::Px(thickness),
+                            ..default()
+                        },
+                        UiTransform {
+                            rotation: Rot2::radians(dz.atan2(dx)),
+                            ..UiTransform::IDENTITY
+                        },
+                        BackgroundColor(match kind {
+                            2 => Color::srgb(0.80, 0.74, 0.56),
+                            1 => Color::srgb(0.62, 0.58, 0.48),
+                            _ => Color::srgb(0.42, 0.40, 0.36),
                         }),
                     ));
                 }
 
-                // places of worship, in gold, because they are how you navigate
+                // ---- places of worship, in gold: they are how you navigate
                 for &(x, z, kind, _name) in crate::budhwar_pois::BUDHWAR_POIS.iter() {
                     if kind != 0 {
                         continue;
@@ -103,21 +141,22 @@ pub fn setup_map(mut commands: Commands) {
                     map.spawn((
                         Node {
                             position_type: PositionType::Absolute,
-                            left: Val::Px(px - 3.0),
-                            top: Val::Px(pz - 3.0),
-                            width: Val::Px(6.0),
-                            height: Val::Px(6.0),
+                            left: Val::Px(px - 4.0),
+                            top: Val::Px(pz - 4.0),
+                            width: Val::Px(8.0),
+                            height: Val::Px(8.0),
                             ..default()
                         },
-                        BackgroundColor(Color::srgb(0.95, 0.72, 0.22)),
+                        BackgroundColor(Color::srgb(0.98, 0.76, 0.24)),
                     ));
                 }
 
+                // ---- you
                 map.spawn((
                     Node {
                         position_type: PositionType::Absolute,
-                        width: Val::Px(9.0),
-                        height: Val::Px(9.0),
+                        width: Val::Px(10.0),
+                        height: Val::Px(10.0),
                         ..default()
                     },
                     BackgroundColor(Color::srgb(0.25, 0.85, 1.0)),
@@ -127,7 +166,7 @@ pub fn setup_map(mut commands: Commands) {
         });
 }
 
-/// M toggles the map; a click on the minimap opens it.
+/// M toggles the map, Escape closes it, and a click on the minimap opens it.
 ///
 /// `Interaction` is deprecated in Bevy 0.20 in favour of the picking API. It still
 /// works, and migrating blind to an API I cannot compile-check is how the last
@@ -141,6 +180,10 @@ pub fn toggle_map(
     if keys.just_pressed(KeyCode::KeyM) {
         view.open = !view.open;
     }
+    // Escape closes the map rather than pausing, when the map is what is open
+    if keys.just_pressed(KeyCode::Escape) && view.open {
+        view.open = false;
+    }
     for interaction in &mut clicks {
         if *interaction == Interaction::Pressed {
             view.open = true;
@@ -150,25 +193,27 @@ pub fn toggle_map(
 
 pub fn apply_map_visibility(
     view: Res<MapView>,
-    mut overlays: Query<&mut Visibility, With<MapOverlay>>,
+    mut overlays: Query<&mut Node, With<MapOverlay>>,
 ) {
     if !view.is_changed() {
         return;
     }
-    for mut visibility in &mut overlays {
-        *visibility = if view.open {
-            Visibility::Visible
+    // Display::None rather than a hidden visibility, so a closed map costs no
+    // layout at all. It is three thousand nodes.
+    for mut node in &mut overlays {
+        node.display = if view.open {
+            Display::Flex
         } else {
-            Visibility::Hidden
+            Display::None
         };
     }
 }
 
-/// Keep the player dot where the player is.
+/// Keep the player marker where the player is.
 pub fn move_map_player(
     view: Res<MapView>,
     players: Query<&Transform, With<Player>>,
-    mut dots: Query<(&mut Node, &mut Visibility), With<MapPlayerDot>>,
+    mut dots: Query<&mut Node, With<MapPlayerDot>>,
 ) {
     if !view.open {
         return;
@@ -178,10 +223,9 @@ pub fn move_map_player(
     };
     let (px, pz) = to_panel(player.translation.x, player.translation.z, MAP_PANEL);
 
-    for (mut node, mut visibility) in &mut dots {
-        *visibility = Visibility::Visible;
-        node.left = Val::Px(px - 4.5);
-        node.top = Val::Px(pz - 4.5);
+    for mut node in &mut dots {
+        node.left = Val::Px(px - 5.0);
+        node.top = Val::Px(pz - 5.0);
     }
 }
 
