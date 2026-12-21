@@ -296,6 +296,56 @@ fn set(player: &mut AnimationPlayer, index: AnimationNodeIndex, weight: f32, rat
     }
 }
 
+/// Gives every newly spawned pedestrian a real character from the pack.
+///
+/// Fires on `Added<Pedestrian>`, so it also covers a new run, where the crowd is
+/// respawned with the city.
+fn attach_crowd_models(
+    mut commands: Commands,
+    assets: Res<AssetServer>,
+    shared: Option<Res<SharedCharacter>>,
+    peds: Query<(Entity, &Transform), Added<Pedestrian>>,
+    mut counter: Local<usize>,
+) {
+    let Some(shared) = shared else {
+        return;
+    };
+
+    for (entity, transform) in &peds {
+        let path = CROWD_MODELS[*counter % CROWD_MODELS.len()];
+        *counter += 1;
+
+        commands
+            .spawn((
+                WorldAssetRoot(assets.load(GltfAssetLabel::Scene(0).from_asset(path))),
+                *transform,
+                Visibility::Visible,
+                FollowPedestrian(entity),
+                PlayOnLoad {
+                    graph: shared.graph.clone(),
+                    clips: shared.clips,
+                    // pedestrians are always walking; the strip logic moves them
+                    start: shared.clips.walk,
+                    is_player: false,
+                },
+            ))
+            .observe(start_animation);
+    }
+}
+
+/// Each crowd scene rides on its pedestrian, feet on the ground.
+fn follow_pedestrians(
+    peds: Query<&Transform, With<Pedestrian>>,
+    mut models: Query<(&FollowPedestrian, &mut Transform), Without<Pedestrian>>,
+) {
+    for (follow, mut transform) in &mut models {
+        if let Ok(ped) = peds.get(follow.0) {
+            transform.translation = ped.translation - Vec3::Y * (PLAYER_HEIGHT * 0.5);
+            transform.rotation = ped.rotation * Quat::from_rotation_y(std::f32::consts::PI);
+        }
+    }
+}
+
 /// The model rides on the player entity every frame. glTF characters face +Z and
 /// our player faces -Z, hence the half turn. Hidden while driving.
 pub fn follow_player(
