@@ -2,6 +2,7 @@
 //! it trails, it eases instead of snapping, and it looks above your centre so
 //! your body sits low in frame.
 
+use bevy::input::mouse::AccumulatedMouseMotion;
 use bevy::prelude::*;
 
 use crate::car::Car;
@@ -14,9 +15,57 @@ use crate::shared::{GameSet, Mode};
 #[derive(Component)]
 pub struct ThirdPersonCamera;
 
+/// Where the on-foot camera is looking from. The car camera already turns with
+/// the car; on foot the rig was bolted to one fixed offset, so you only ever saw
+/// the player's back. This is what makes the world lookable-at.
+#[derive(Resource)]
+pub struct Look {
+    /// Radians around the player. 0 is behind, looking -Z.
+    pub yaw: f32,
+    /// -1 looking up from below, +1 looking down from above.
+    pub pitch: f32,
+}
+
+impl Default for Look {
+    fn default() -> Self {
+        Look {
+            yaw: 0.0,
+            pitch: 0.0,
+        }
+    }
+}
+
+/// Right-drag to orbit, Q and E to swing the camera for keyboard-only players.
+pub fn look_input(
+    time: Res<Time>,
+    motion: Res<AccumulatedMouseMotion>,
+    buttons: Res<ButtonInput<MouseButton>>,
+    keys: Res<ButtonInput<KeyCode>>,
+    mut look: ResMut<Look>,
+) {
+    const SENSITIVITY: f32 = 0.0045;
+
+    if buttons.pressed(MouseButton::Right) {
+        look.yaw -= motion.delta.x * SENSITIVITY;
+        look.pitch = (look.pitch + motion.delta.y * SENSITIVITY).clamp(-0.45, 1.0);
+    }
+
+    let turn = 1.9 * time.delta_secs();
+    if keys.pressed(KeyCode::KeyQ) {
+        look.yaw += turn;
+    }
+    if keys.pressed(KeyCode::KeyE) {
+        look.yaw -= turn;
+    }
+
+    // keep it in range so a long session cannot wind it to 900 radians
+    look.yaw = look.yaw.rem_euclid(std::f32::consts::TAU);
+}
+
 pub fn follow_camera(
     mode: Res<Mode>,
     time: Res<Time>,
+    look: Res<Look>,
     feedback: Res<Feedback>,
     players: Query<&Transform, (With<Player>, Without<ThirdPersonCamera>, Without<Car>)>,
     cars: Query<(&Transform, &Car), (Without<ThirdPersonCamera>, Without<Player>)>,
@@ -35,9 +84,16 @@ pub fn follow_camera(
             let Ok(player) = players.single() else {
                 return;
             };
+            // orbit the player instead of sitting at one fixed offset
+            let orbit = Vec3::new(
+                0.0,
+                CAM_OFFSET_WALK.y + look.pitch * 7.0,
+                CAM_OFFSET_WALK.z - look.pitch * 4.0,
+            );
+            let offset = Quat::from_rotation_y(look.yaw) * orbit;
             (
                 player.translation,
-                player.translation + CAM_OFFSET_WALK,
+                player.translation + offset,
                 CAM_LAG_WALK,
             )
         }
@@ -103,6 +159,8 @@ pub struct CameraPlugin;
 
 impl Plugin for CameraPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, follow_camera.in_set(GameSet::Camera));
+        app.init_resource::<Look>()
+            .add_systems(Update, look_input.before(follow_camera))
+            .add_systems(Update, follow_camera.in_set(GameSet::Camera));
     }
 }

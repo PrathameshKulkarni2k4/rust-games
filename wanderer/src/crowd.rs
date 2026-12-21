@@ -14,6 +14,7 @@ use bevy::prelude::*;
 use bevy::time::Fixed;
 
 use crate::car::Car;
+use crate::player::Player;
 use crate::shared::GameSet;
 
 #[derive(Component)]
@@ -75,13 +76,43 @@ pub fn walk_pedestrians(
     }
 }
 
+/// Keeps the player out of people. A pedestrian is not a physics body - it walks
+/// a strip - so the simplest honest answer is to push the player out of any
+/// overlap instead of letting them pass through.
+pub fn push_out_of_crowd(
+    mut players: Query<&mut Transform, (With<Player>, Without<Pedestrian>)>,
+    peds: Query<&Transform, With<Pedestrian>>,
+) {
+    const BODY_RADIUS: f32 = 0.55;
+
+    let Ok(mut player) = players.single_mut() else {
+        return;
+    };
+
+    for ped in &peds {
+        let offset = Vec3::new(
+            player.translation.x - ped.translation.x,
+            0.0,
+            player.translation.z - ped.translation.z,
+        );
+        let distance = offset.length();
+
+        if distance < BODY_RADIUS && distance > 0.0001 {
+            player.translation += offset / distance * (BODY_RADIUS - distance);
+        }
+    }
+}
+
 pub struct CrowdPlugin;
 
 impl Plugin for CrowdPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
-            FixedUpdate,
-            walk_pedestrians.in_set(GameSet::Movement),
-        );
+        app.add_systems(FixedUpdate, walk_pedestrians.in_set(GameSet::Movement))
+            .add_systems(
+                FixedUpdate,
+                push_out_of_crowd
+                    .in_set(GameSet::Physics)
+                    .after(walk_pedestrians),
+            );
     }
 }

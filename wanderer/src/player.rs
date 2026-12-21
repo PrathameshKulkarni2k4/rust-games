@@ -3,6 +3,7 @@
 use bevy::prelude::*;
 use bevy::time::Fixed;
 
+use crate::camera::Look;
 use crate::config::*;
 use crate::shared::{on_foot, GameSet};
 use crate::ui::playing;
@@ -25,24 +26,30 @@ impl Default for Player {
 pub fn walk(
     keys: Res<ButtonInput<KeyCode>>,
     time: Res<Time<Fixed>>,
+    look: Res<Look>,
     mut players: Query<(&mut Transform, &mut Player)>,
 ) {
     let Ok((mut transform, mut player)) = players.single_mut() else {
         return;
     };
 
+    // Movement is relative to where the camera is looking, so W always means
+    // "away from the camera" no matter which way you have orbited around.
+    let forward = Vec3::new(-look.yaw.sin(), 0.0, -look.yaw.cos());
+    let right = Vec3::new(look.yaw.cos(), 0.0, -look.yaw.sin());
+
     let mut dir = Vec3::ZERO;
     if keys.pressed(KeyCode::KeyW) || keys.pressed(KeyCode::ArrowUp) {
-        dir.z -= 1.0;
+        dir += forward;
     }
     if keys.pressed(KeyCode::KeyS) || keys.pressed(KeyCode::ArrowDown) {
-        dir.z += 1.0;
+        dir -= forward;
     }
     if keys.pressed(KeyCode::KeyA) || keys.pressed(KeyCode::ArrowLeft) {
-        dir.x -= 1.0;
+        dir -= right;
     }
     if keys.pressed(KeyCode::KeyD) || keys.pressed(KeyCode::ArrowRight) {
-        dir.x += 1.0;
+        dir += right;
     }
     if dir != Vec3::ZERO {
         dir = dir.normalize();
