@@ -840,6 +840,29 @@ pub fn setup(
         Transform::from_xyz(-40.0, 25.0, -30.0).looking_at(Vec3::ZERO, Vec3::Y),
     ));
 
+    // ---- the player carries a lamp. Detail on the character, and the only way
+    // to see anything once the day/night cycle turns over.
+    commands.spawn((
+        Mesh3d(meshes.add(Cuboid::new(0.10, 0.16, 0.10))),
+        MeshMaterial3d(materials.add(StandardMaterial {
+            base_color: Color::srgb(1.0, 0.86, 0.55),
+            emissive: LinearRgba::new(6.0, 4.2, 1.6, 1.0),
+            ..default()
+        })),
+        Transform::from_translation(PLAYER_START),
+        crate::player::PlayerLamp,
+    ));
+    commands.spawn((
+        PointLight {
+            intensity: 220_000.0,
+            range: 20.0,
+            color: Color::srgb(1.0, 0.88, 0.62),
+            ..default()
+        },
+        Transform::from_translation(PLAYER_START),
+        crate::player::PlayerLamp,
+    ));
+
     // ---- headlights, positioned on the car every frame by sky.rs
     for index in 0..2 {
         commands.spawn((
