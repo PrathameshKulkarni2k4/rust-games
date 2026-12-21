@@ -41,6 +41,7 @@ mod minimap;
 mod model;
 mod physics;
 mod perf;
+mod peth;
 mod player;
 mod police;
 mod rig;
