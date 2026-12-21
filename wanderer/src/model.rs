@@ -357,14 +357,25 @@ pub fn follow_player(
         return;
     };
 
-    // in the air the body tips forward, which is most of what sells a jump
-    let lean = if body.grounded { 0.0 } else { -0.22 };
+    // In the air the body tips forward, which is most of what sells a jump.
+    let air_lean = if body.grounded { 0.0 } else { -0.22 };
+
+    // Lean: the body tips forward as it accelerates and rolls into a turn. This
+    // is the cheapest realism there is - Epic's sample leans the character on
+    // lateral acceleration, and every controller that feels good does some form
+    // of it. Clamped hard, because a little reads as weight and a lot reads as
+    // broken.
+    let forward = player.rotation * Vec3::NEG_Z;
+    let along = body.acceleration.dot(forward);
+    let pitch = (-along * 0.006).clamp(-0.10, 0.10);
+    let roll = (body.turn_speed * 0.030).clamp(-0.16, 0.16);
 
     for (mut transform, mut visibility) in &mut models {
         transform.translation = player.translation - Vec3::Y * (PLAYER_HEIGHT * 0.5);
         transform.rotation = player.rotation
             * Quat::from_rotation_y(std::f32::consts::PI)
-            * Quat::from_rotation_x(lean);
+            * Quat::from_rotation_x(air_lean + pitch)
+            * Quat::from_rotation_z(roll);
         *visibility = if *mode == Mode::OnFoot {
             Visibility::Visible
         } else {

@@ -24,6 +24,12 @@ pub struct Player {
     pub jump_cut_used: bool,
     /// Downward speed at the moment of touchdown, consumed by the landing beat.
     pub landing_impact: f32,
+    /// Horizontal acceleration this step, in m/s^2. Drives the lean.
+    pub acceleration: Vec3,
+    /// How fast the body is pivoting, radians per second. Drives the roll.
+    pub turn_speed: f32,
+    /// Seconds left of the extra-fast pivot at the start of a movement.
+    pub pivot_timer: f32,
 }
 
 impl Default for Player {
@@ -35,6 +41,9 @@ impl Default for Player {
             jump_buffer: 0.0,
             jump_cut_used: false,
             landing_impact: 0.0,
+            acceleration: Vec3::ZERO,
+            turn_speed: 0.0,
+            pivot_timer: 0.0,
             grounded: true,
         }
     }
@@ -92,6 +101,8 @@ pub fn walk(
         AIR_ACCEL
     };
 
+    let before = player.velocity;
+
     let difference = target - player.velocity;
     let step = rate * dt;
     player.velocity += if difference.length() > step {
@@ -101,19 +112,37 @@ pub fn walk(
     };
     player.velocity.y = 0.0;
 
+    player.acceleration = (player.velocity - before) / dt.max(0.0001);
+
     transform.translation += player.velocity * dt;
 
     if dir != Vec3::ZERO {
-        // Turn toward the movement direction at a limited rate rather than
-        // snapping. An instant turn makes strafing look like the model is being
-        // dragged round a corner; a real body pivots.
+        // Starting from a standstill turns faster than changing direction while
+        // moving. A person pivots on the spot to get going, and a slow constant
+        // turn made every start look like the body was being dragged round.
+        let was_still = player.velocity.length() < 0.15;
+        if was_still && player.pivot_timer <= 0.0 {
+            player.pivot_timer = 0.18;
+        }
+        player.pivot_timer = (player.pivot_timer - dt).max(0.0);
+
+        let rate_turn = if player.pivot_timer > 0.0 {
+            TURN_RATE * 2.2
+        } else {
+            TURN_RATE
+        };
+
         let facing = transform.translation + dir;
         let target_rotation = Transform::from_translation(transform.translation)
             .looking_at(facing, Vec3::Y)
             .rotation;
-        transform.rotation = transform
-            .rotation
-            .rotate_towards(target_rotation, TURN_RATE * dt);
+
+        let before_yaw = transform.rotation.to_euler(EulerRot::YXZ).0;
+        transform.rotation = transform.rotation.rotate_towards(target_rotation, rate_turn * dt);
+        let after_yaw = transform.rotation.to_euler(EulerRot::YXZ).0;
+        player.turn_speed = wrap_angle(after_yaw - before_yaw) / dt.max(0.0001);
+    } else {
+        player.turn_speed *= 0.85;
     }
 
     // Coyote time: a jump still works for a moment after walking off a ledge.
@@ -170,6 +199,18 @@ pub fn landing_beat(
         let strength = ((impact - 3.0) * 0.012).min(0.10);
         hit(&mut feedback, strength, 0.0);
     }
+}
+
+/// Shortest signed angle between two headings.
+fn wrap_angle(angle: f32) -> f32 {
+    let mut wrapped = angle;
+    while wrapped > std::f32::consts::PI {
+        wrapped -= std::f32::consts::TAU;
+    }
+    while wrapped < -std::f32::consts::PI {
+        wrapped += std::f32::consts::TAU;
+    }
+    wrapped
 }
 
 pub fn apply_gravity(time: Res<Time<Fixed>>, mut players: Query<(&mut Transform, &mut Player)>) {
