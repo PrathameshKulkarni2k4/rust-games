@@ -53,6 +53,8 @@ pub struct Art {
     pub brick: Handle<StandardMaterial>,
     pub glass: Handle<StandardMaterial>,
     pub stone: Handle<StandardMaterial>,
+    /// Tinted wall variants, picked per building so a row is not one colour.
+    pub walls: Vec<Handle<StandardMaterial>>,
     /// Awnings over the shopfronts.
     pub awning: Handle<StandardMaterial>,
     /// Signboards, and the dark glass of upper-floor windows.
@@ -858,17 +860,55 @@ fn spawn_budhwar(
     // frontage loop below is kept only for when no footprint data is present.
     use crate::budhwar_buildings::BUDHWAR_BUILDINGS;
 
+    // arterials, so taller buildings can cluster along them
+    let arterial_midpoints: Vec<Vec2> = BUDHWAR_STREETS
+        .iter()
+        .filter(|&&(_, _, _, _, kind)| kind >= 2)
+        .map(|&(x1, z1, x2, z2, _)| Vec2::new((x1 + x2) * 0.5, (z1 + z2) * 0.5))
+        .collect();
+
     for (index, &(x, z, width, depth, height, rotation)) in BUDHWAR_BUILDINGS.iter().enumerate() {
         if x.abs() > WORLD_HALF - 3.0 || z.abs() > WORLD_HALF - 3.0 {
             continue;
         }
 
-        let material = match index % 5 {
-            0 => art.concrete.clone(),
-            1 => art.brick.clone(),
-            2 => art.stone.clone(),
-            3 => art.concrete.clone(),
-            _ => art.brick.clone(),
+        // Colour from a hash of the position, so neighbours differ and the
+        // pattern does not repeat along the street.
+        // ---- height
+        //
+        // 99% of the OSM footprints carry no height at all, so the fallback gave
+        // every building the same 9 m and the skyline was flat. Where OSM does
+        // record something tall we keep it; everywhere else the height comes from
+        // the footprint: a bigger building is a taller one, plus a per-building
+        // hash for variety, plus a boost along the arterials.
+        let hash = ((x * 12.9898 + z * 78.233).sin() * 43_758.545).fract().abs();
+        let area = width * depth;
+        let bulk = (area / 55.0).sqrt().clamp(0.65, 2.1);
+        let storeys = 2.0 + hash * 2.6;
+        let mut derived = storeys * 3.1 * bulk;
+
+        // a few tall blocks, so the skyline has peaks rather than only texture
+        if hash > 0.93 {
+            derived *= 1.55;
+        }
+        // taller along the arterials
+        if let Some(nearest) = arterial_midpoints
+            .iter()
+            .map(|mid| mid.distance(Vec2::new(x, z)))
+            .fold(None, |best: Option<f32>, d| Some(best.map_or(d, |b| b.min(d))))
+        {
+            if nearest < 30.0 {
+                derived *= 1.22;
+            }
+        }
+
+        let height = if height > 12.0 { height } else { derived.clamp(5.0, 34.0) };
+
+        let pick = ((x * 0.37 + z * 0.73).abs() * 100.0) as usize % art.walls.len().max(1);
+        let material = if index % 7 == 3 {
+            art.brick.clone()
+        } else {
+            art.walls[pick].clone()
         };
         let turn = Quat::from_rotation_y(-rotation);
 
@@ -1206,6 +1246,26 @@ pub fn setup(
     let brick_texture = images.add(crate::textures::brick());
     let asphalt_texture = images.add(crate::textures::asphalt());
     let plaster_normal = images.add(crate::textures::plaster_normal());
+
+    // wall tints: the same plaster and brick textures, tinted differently, so a
+    // street of buildings is not one flat colour
+    let mut walls = Vec::new();
+    for tint in [
+        Color::srgb(0.98, 0.95, 0.88), // cream plaster
+        Color::srgb(0.90, 0.86, 0.78), // older plaster
+        Color::srgb(0.96, 0.88, 0.72), // ochre
+        Color::srgb(0.82, 0.80, 0.78), // grey concrete
+        Color::srgb(0.94, 0.82, 0.76), // pink wash
+        Color::srgb(0.86, 0.78, 0.66), // weathered
+    ] {
+        walls.push(materials.add(StandardMaterial {
+            base_color: tint,
+            base_color_texture: Some(plaster_texture.clone()),
+            normal_map_texture: Some(plaster_normal.clone()),
+            perceptual_roughness: 0.95,
+            ..default()
+        }));
+    }
     let brick_normal = images.add(crate::textures::brick_normal());
 
     // Tiled meshes for the buildings. The repeats are quantised to whole numbers
@@ -1379,6 +1439,7 @@ pub fn setup(
             perceptual_roughness: 0.9,
             ..default()
         }),
+        walls,
     };
 
     spawn_city_props(&mut commands, &art, session.seed);
