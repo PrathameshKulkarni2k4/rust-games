@@ -178,53 +178,33 @@ pub fn sway_foliage(time: Res<Time>, mut canopies: Query<(&Sway, &mut Transform)
     }
 }
 
-/// Five shard positions along the roads, picked from the run's seed so no two
-/// runs are the same hunt.
-///
-/// The shards used to sit on grid intersections. There is no grid any more, so
-/// they sit on the roads themselves - which is also where you would actually
-/// find something dropped.
+/// Five shard positions on the fort: the plateau, the spur, the gates and the
+/// approach, picked from the run's seed so no two runs are the same hunt.
 pub fn shard_positions(seed: u64) -> Vec<Vec3> {
-    use crate::peth::SECONDARY;
-
     let mut rng = Rng(seed.wrapping_mul(31).wrapping_add(7));
-    let roads: Vec<_> = budhwar_roads()
-        .into_iter()
-        .filter(|road| road.width >= SECONDARY && road.length() > 20.0)
-        .collect();
-
     let mut chosen: Vec<Vec3> = Vec::new();
-    if roads.is_empty() {
-        return chosen;
+
+    // the plateau, the spur and the approach - the three places worth climbing
+    let anchors = [
+        Vec2::new(40.0, 60.0),   // plateau, middle
+        Vec2::new(95.0, 50.0),   // plateau, east
+        Vec2::new(-40.0, 10.0),  // plateau, west
+        Vec2::new(-140.0, -62.0), // the Vinchukata
+        Vec2::new(26.0, 158.0),  // half way up the gates
+        Vec2::new(30.0, 190.0),  // the foot of the approach
+    ];
+
+    for anchor in anchors {
+        let jitter = Vec2::new(rng.next() - 0.5, rng.next() - 0.5) * 10.0;
+        let at = anchor + jitter;
+        let height = crate::lohgad::height_at(at.x, at.y) + 1.0;
+        chosen.push(Vec3::new(at.x, height, at.y));
     }
 
-    let mut guard = 0;
-    while chosen.len() < MAX_SHARDS && guard < 600 {
-        guard += 1;
-        let road = roads[(rng.next() * roads.len() as f32) as usize % roads.len()];
-        let along = road.from.lerp(road.to, 0.15 + rng.next() * 0.7);
-        let candidate = Vec3::new(along.x, 1.0, along.y);
-
-        // keep them spread out, so the hunt covers the city
-        if chosen.iter().any(|other| other.distance(candidate) < 45.0) {
-            continue;
-        }
-        chosen.push(candidate);
-    }
-
-    // never hand back fewer than the run needs
-    let mut step = 0;
-    while chosen.len() < MAX_SHARDS && step < roads.len() * 4 {
-        let road = roads[step % roads.len()];
-        let along = road.from.lerp(road.to, 0.3 + 0.1 * (step % 5) as f32);
-        chosen.push(Vec3::new(along.x, 1.0, along.y));
-        step += 1;
-    }
-
+    chosen.truncate(MAX_SHARDS);
     chosen
 }
 
-/// Street lamps along the roads, offset onto the pavement.
 fn spawn_street_furniture(
     commands: &mut Commands,
     art: &Art,
@@ -435,6 +415,7 @@ fn spawn_character(
 /// Everything the city owns: ground, buildings, road paint, lamps and trees.
 /// Startup and every new run both call this, which is why a restart no longer
 /// leaves you in a city with no lamps.
+#[allow(dead_code)]
 pub fn spawn_city_props(commands: &mut Commands, art: &Art, seed: u64) {
     let buildings = spawn_city(commands, art, seed);
     spawn_road_paint(commands, art);
@@ -1443,7 +1424,7 @@ pub fn setup(
         walls,
     };
 
-    spawn_city_props(&mut commands, &art, session.seed);
+    crate::lohgad::spawn_lohgad(&mut commands, &mut meshes, &mut materials, &art);
     spawn_shards(&mut commands, &art, &session.shards);
     crate::effects::spawn_skid_pool(&mut commands, &art);
 

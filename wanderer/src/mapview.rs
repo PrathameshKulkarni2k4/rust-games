@@ -72,32 +72,8 @@ pub fn setup_map(mut commands: Commands) {
             .with_children(|map| {
                 let scale = scale_for(MAP_PANEL);
 
-                // ---- buildings, filled, at their real angle
-                for &(x, z, width, depth, _height, rotation) in
-                    crate::budhwar_buildings::BUDHWAR_BUILDINGS.iter()
-                {
-                    let (px, pz) = to_panel(x, z, MAP_PANEL);
-                    let w = (width * scale).max(1.2);
-                    let d = (depth * scale).max(1.2);
-                    map.spawn((
-                        Node {
-                            position_type: PositionType::Absolute,
-                            left: Val::Px(px - w * 0.5),
-                            top: Val::Px(pz - d * 0.5),
-                            width: Val::Px(w),
-                            height: Val::Px(d),
-                            ..default()
-                        },
-                        UiTransform {
-                            rotation: Rot2::radians(rotation),
-                            ..UiTransform::IDENTITY
-                        },
-                        BackgroundColor(Color::srgb(0.26, 0.27, 0.30)),
-                    ));
-                }
-
                 // ---- roads, drawn over the buildings so the streets read
-                for &(x1, z1, x2, z2, kind) in crate::budhwar_streets::BUDHWAR_STREETS.iter() {
+                for (x1, z1, x2, z2, kind) in crate::lohgad::outline() {
                     let (ax, az) = to_panel(x1, z1, MAP_PANEL);
                     let (bx, bz) = to_panel(x2, z2, MAP_PANEL);
                     let dx = bx - ax;
@@ -129,25 +105,6 @@ pub fn setup_map(mut commands: Commands) {
                             1 => Color::srgb(0.62, 0.58, 0.48),
                             _ => Color::srgb(0.42, 0.40, 0.36),
                         }),
-                    ));
-                }
-
-                // ---- places of worship, in gold: they are how you navigate
-                for &(x, z, kind, _name) in crate::budhwar_pois::BUDHWAR_POIS.iter() {
-                    if kind != 0 {
-                        continue;
-                    }
-                    let (px, pz) = to_panel(x, z, MAP_PANEL);
-                    map.spawn((
-                        Node {
-                            position_type: PositionType::Absolute,
-                            left: Val::Px(px - 4.0),
-                            top: Val::Px(pz - 4.0),
-                            width: Val::Px(8.0),
-                            height: Val::Px(8.0),
-                            ..default()
-                        },
-                        BackgroundColor(Color::srgb(0.98, 0.76, 0.24)),
                     ));
                 }
 

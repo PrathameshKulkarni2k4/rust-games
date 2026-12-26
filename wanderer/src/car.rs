@@ -72,6 +72,9 @@ pub fn drive(
 
     transform.translation.x = transform.translation.x.clamp(-WORLD_HALF, WORLD_HALF);
     transform.translation.z = transform.translation.z.clamp(-WORLD_HALF, WORLD_HALF);
+
+    // the car rides on the terrain too, not through it
+    transform.translation.y = crate::lohgad::height_at(transform.translation.x, transform.translation.z) + 0.9;
 }
 
 /// Keep the hidden body with the car, so shards are collected while driving.

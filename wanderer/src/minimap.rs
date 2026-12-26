@@ -51,7 +51,7 @@ pub fn setup_minimap(mut commands: Commands) {
         .with_children(|panel| {
             // The real street pattern, drawn as rectangles at their true angle,
             // so the panel is a map and not a radar.
-            for &(x1, z1, x2, z2, kind) in crate::budhwar_streets::BUDHWAR_STREETS.iter() {
+            for (x1, z1, x2, z2, kind) in crate::lohgad::outline() {
                 let (ax, az) = to_map_point(x1, z1);
                 let (bx, bz) = to_map_point(x2, z2);
                 let dx = bx - ax;

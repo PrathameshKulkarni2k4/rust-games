@@ -38,6 +38,7 @@ mod config;
 mod crowd;
 mod effects;
 mod feedback;
+mod lohgad;
 mod mapview;
 mod minimap;
 #[cfg(feature = "gltf-model")]

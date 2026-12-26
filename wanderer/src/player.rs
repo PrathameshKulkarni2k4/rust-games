@@ -233,7 +233,9 @@ pub fn apply_gravity(time: Res<Time<Fixed>>, mut players: Query<(&mut Transform,
     player.velocity_y += GRAVITY * time.delta_secs();
     transform.translation.y += player.velocity_y * time.delta_secs();
 
-    let floor = PLAYER_HEIGHT * 0.5;
+    // the ground is the fort, not a plane
+    let floor = crate::lohgad::height_at(transform.translation.x, transform.translation.z)
+        + PLAYER_HEIGHT * 0.5;
     if transform.translation.y <= floor {
         if !player.grounded {
             // record the impact before it is wiped, so the camera can react to a
