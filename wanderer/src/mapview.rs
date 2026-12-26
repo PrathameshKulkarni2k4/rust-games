@@ -70,8 +70,6 @@ pub fn setup_map(mut commands: Commands) {
                 BackgroundColor(Color::srgb(0.10, 0.11, 0.13)),
             ))
             .with_children(|map| {
-                let scale = scale_for(MAP_PANEL);
-
                 // ---- roads, drawn over the buildings so the streets read
                 for (x1, z1, x2, z2, kind) in crate::lohgad::outline() {
                     let (ax, az) = to_panel(x1, z1, MAP_PANEL);

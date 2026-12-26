@@ -373,7 +373,7 @@ pub fn spawn_lohagad(
     // ---- terrain
     commands.spawn((
         Mesh3d(meshes.add(terrain_mesh(160, WORLD_HALF * 2.0))),
-        MeshMaterial3d(rock),
+        MeshMaterial3d(rock.clone()),
         Transform::IDENTITY,
     ));
 
