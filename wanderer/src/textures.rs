@@ -190,6 +190,78 @@ pub fn tiled_box(ru: u32, rv: u32, rd: u32) -> Mesh {
     mesh
 }
 
+
+/// A normal map derived from a height function.
+///
+/// Surface imperfections are what stop a wall reading as plastic: the same noise
+/// that mottles the plaster also bumps it. Heights are central-differenced into a
+/// tangent-space normal, packed into RGB.
+fn normal_map(height: impl Fn(f32, f32) -> f32) -> Image {
+    let mut pixels = Vec::with_capacity((SIZE * SIZE * 4) as usize);
+    let step = 1.0 / SIZE as f32;
+
+    for y in 0..SIZE {
+        for x in 0..SIZE {
+            let (fx, fy) = (x as f32 / SIZE as f32, y as f32 / SIZE as f32);
+            let left = height(fx - step, fy);
+            let right = height(fx + step, fy);
+            let down = height(fx, fy - step);
+            let up = height(fx, fy + step);
+
+            // the slope, scaled: a stronger scale means a bumpier wall
+            let scale = 6.0;
+            let dx = (right - left) * scale;
+            let dy = (up - down) * scale;
+            let length = (dx * dx + dy * dy + 1.0).sqrt();
+            let nx = -dx / length;
+            let ny = -dy / length;
+            let nz = 1.0 / length;
+
+            pixels.extend_from_slice(&[
+                ((nx * 0.5 + 0.5) * 255.0) as u8,
+                ((ny * 0.5 + 0.5) * 255.0) as u8,
+                ((nz * 0.5 + 0.5) * 255.0) as u8,
+                255,
+            ]);
+        }
+    }
+
+    Image::new(
+        Extent3d { width: SIZE, height: SIZE, depth_or_array_layers: 1 },
+        TextureDimension::D2,
+        pixels,
+        // linear, not sRGB: a normal map is data, not colour
+        TextureFormat::Rgba8Unorm,
+        RenderAssetUsages::RENDER_WORLD | RenderAssetUsages::MAIN_WORLD,
+    )
+}
+
+/// Plaster bumps: the same mottling and streaks as the colour map, as height.
+pub fn plaster_normal() -> Image {
+    normal_map(|fx, fy| {
+        let coarse = noise(fx * 6.0, fy * 6.0, 1);
+        let fine = noise(fx * 24.0, fy * 24.0, 2);
+        let streak = noise(fx * 30.0, fy * 3.0, 3);
+        coarse * 0.5 + fine * 0.35 + streak * 0.15
+    })
+}
+
+/// Brick bumps: each brick stands proud, the mortar is recessed.
+pub fn brick_normal() -> Image {
+    normal_map(|fx, fy| {
+        let row = (fy * 16.0).floor();
+        let offset = if (row as u32) % 2 == 0 { 0.0 } else { 0.5 };
+        let column = ((fx * 8.0) + offset).fract();
+        let in_row = (fy * 16.0).fract();
+        // mortar lines sit low
+        if in_row < 0.12 || column < 0.06 {
+            0.0
+        } else {
+            1.0
+        }
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -199,6 +271,21 @@ mod tests {
         for i in 0..500 {
             let value = noise(i as f32 * 0.37, i as f32 * 0.11, 3);
             assert!((0.0..=1.0).contains(&value), "noise returned {value}");
+        }
+    }
+
+    #[test]
+    fn normal_maps_are_valid_normals() {
+        for (name, image) in [("plaster", plaster_normal()), ("brick", brick_normal())] {
+            let data = image.data.as_ref().unwrap();
+            for pixel in data.chunks(4).step_by(997) {
+                let x = pixel[0] as f32 / 255.0 * 2.0 - 1.0;
+                let y = pixel[1] as f32 / 255.0 * 2.0 - 1.0;
+                let z = pixel[2] as f32 / 255.0 * 2.0 - 1.0;
+                let length = (x * x + y * y + z * z).sqrt();
+                assert!((0.9..1.1).contains(&length), "{name} normal has length {length}");
+                assert!(z > 0.0, "{name} normal points into the wall");
+            }
         }
     }
 

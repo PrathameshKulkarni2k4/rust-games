@@ -3,6 +3,7 @@
 //! A full day is `DAY_LENGTH` seconds. The sun's height drives its brightness,
 //! the sky colour and how hard the headlights work.
 
+use bevy::color::Mix;
 use bevy::prelude::*;
 
 use crate::car::Car;
@@ -42,11 +43,17 @@ pub fn apply_sky(
     let day = daylight(clock.t);
     let elevation = (clock.t * std::f32::consts::TAU).sin();
 
+    // Golden hour: the sun is low but still above the horizon. It is the one
+    // time of day that makes a city look photographed, and it costs a colour mix.
+    let golden = ((1.0 - elevation.abs() / 0.38).clamp(0.0, 1.0)) * if elevation > 0.0 { 1.0 } else { 0.0 };
+
     for (mut sun, mut transform) in &mut suns {
         // A floor, not zero: moonlight and street light are a thing. At 250 lux
         // the world went black and the road disappeared.
-        sun.illuminance = 1_400.0 + day * 12_600.0;
-        sun.color = Color::srgb(1.0, 0.62 + day * 0.33, 0.42 + day * 0.48);
+        sun.illuminance = (1_400.0 + day * 12_600.0) * (1.0 - golden * 0.25);
+        let warm = Color::srgb(1.0, 0.52, 0.24);
+        let cool = Color::srgb(1.0, 0.62 + day * 0.33, 0.42 + day * 0.48);
+        sun.color = cool.mix(&warm, golden * 0.75);
         transform.translation = Vec3::new(elevation * 70.0, 15.0 + elevation * 55.0, 25.0);
         transform.look_at(Vec3::ZERO, Vec3::Y);
     }

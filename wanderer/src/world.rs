@@ -7,7 +7,7 @@
 use bevy::color::LinearRgba;
 use bevy::core_pipeline::tonemapping::Tonemapping;
 use bevy::post_process::bloom::Bloom;
-use bevy::light::{CascadeShadowConfigBuilder, NotShadowCaster};
+use bevy::light::{CascadeShadowConfigBuilder, NotShadowCaster, VolumetricFog};
 use bevy::pbr::{DistanceFog, FogFalloff, ScreenSpaceAmbientOcclusion};
 use bevy::prelude::*;
 
@@ -109,6 +109,70 @@ fn budhwar_roads() -> Vec<crate::peth::Road> {
             )
         })
         .collect()
+}
+
+
+/// Trees along the wider streets, and the wind that moves them.
+///
+/// Foliage is instanced by sharing one trunk mesh and one canopy mesh across
+/// every tree, which is what keeps a few hundred of them affordable.
+fn spawn_trees(commands: &mut Commands, art: &Art) {
+    use crate::budhwar_streets::{width_for, BUDHWAR_STREETS};
+
+    for (index, &(x1, z1, x2, z2, kind)) in BUDHWAR_STREETS.iter().enumerate() {
+        if kind == 0 || index % 3 != 0 {
+            continue;
+        }
+        let from = Vec2::new(x1, z1);
+        let to = Vec2::new(x2, z2);
+        let length = from.distance(to);
+        if length < 10.0 {
+            continue;
+        }
+        let direction = (to - from) / length;
+        let normal = Vec2::new(-direction.y, direction.x);
+        let width = width_for(kind);
+        let at = (from + to) * 0.5 + normal * (width * 0.5 + 1.6);
+
+        if at.x.abs() > WORLD_HALF - 4.0 || at.y.abs() > WORLD_HALF - 4.0 {
+            continue;
+        }
+
+        commands.spawn((
+            Mesh3d(art.trunk_mesh.clone()),
+            MeshMaterial3d(art.bark.clone()),
+            Transform::from_xyz(at.x, 1.6, at.y).with_scale(Vec3::new(0.42, 3.2, 0.42)),
+            NotShadowCaster,
+            CityEntity,
+        ));
+
+        // the canopy carries the sway: each one gets its own phase, so the row
+        // does not move in unison like a chorus line
+        let phase = (index as f32) * 1.7;
+        commands.spawn((
+            Mesh3d(art.canopy_mesh.clone()),
+            MeshMaterial3d(art.leaves.clone()),
+            Transform::from_xyz(at.x, 4.4, at.y).with_scale(Vec3::new(4.0, 3.0, 4.0)),
+            Sway { phase, base: 4.4 },
+            CityEntity,
+        ));
+    }
+}
+
+/// Marks a canopy that the wind moves.
+#[derive(Component)]
+pub struct Sway {
+    pub phase: f32,
+    pub base: f32,
+}
+
+/// Wind: a slow lean one way, then the other, with a faster flutter on top.
+pub fn sway_foliage(time: Res<Time>, mut canopies: Query<(&Sway, &mut Transform)>) {
+    let t = time.elapsed_secs();
+    for (sway, mut transform) in &mut canopies {
+        let lean = (t * 0.9 + sway.phase).sin() * 0.06 + (t * 2.7 + sway.phase * 1.3).sin() * 0.02;
+        transform.rotation = Quat::from_rotation_x(lean) * Quat::from_rotation_z(lean * 0.6);
+    }
 }
 
 /// Five shard positions along the roads, picked from the run's seed so no two
@@ -1122,6 +1186,7 @@ pub fn spawn_city(commands: &mut Commands, art: &Art, seed: u64) -> Vec<(f32, f3
     // Budhwar Peth, from its real streets. The other peths are still procedural
     // and will be added the same way, one at a time.
     spawn_budhwar(commands, art, &mut rng, &mut buildings);
+    spawn_trees(commands, art);
 
     buildings
 }
@@ -1140,6 +1205,8 @@ pub fn setup(
     let plaster_texture = images.add(crate::textures::plaster());
     let brick_texture = images.add(crate::textures::brick());
     let asphalt_texture = images.add(crate::textures::asphalt());
+    let plaster_normal = images.add(crate::textures::plaster_normal());
+    let brick_normal = images.add(crate::textures::brick_normal());
 
     // Tiled meshes for the buildings. The repeats are quantised to whole numbers
     // so a few dozen meshes are shared across all 1772 buildings - one mesh each
@@ -1194,6 +1261,7 @@ pub fn setup(
         brick: materials.add(StandardMaterial {
             base_color: Color::WHITE,
             base_color_texture: Some(brick_texture.clone()),
+            normal_map_texture: Some(brick_normal.clone()),
             perceptual_roughness: 0.92,
             ..default()
         }),
@@ -1206,6 +1274,7 @@ pub fn setup(
         stone: materials.add(StandardMaterial {
             base_color: Color::srgb(0.62, 0.62, 0.66),
             base_color_texture: Some(plaster_texture.clone()),
+            normal_map_texture: Some(plaster_normal.clone()),
             perceptual_roughness: 0.9,
             ..default()
         }),
@@ -1483,6 +1552,14 @@ pub fn setup(
         },
         // contact shading where walls meet the ground
         ScreenSpaceAmbientOcclusion::default(),
+        // volumetric light: the air itself scatters, so the sun and the street
+        // lamps get haloes and the distance fills with haze
+        VolumetricFog {
+            ambient_intensity: 0.35,
+            density_factor: 0.06,
+            scattering: 0.35,
+            ..default()
+        },
         // 60 degrees vertical is about 90 horizontal on a 16:9 window: the wider,
         // slightly distorted look a close third-person camera needs. The default
         // 45 is a film lens, and it made an over-the-shoulder rig feel cramped.
@@ -1564,7 +1641,9 @@ impl Plugin for WorldPlugin {
             (spin_shards, collect_shards)
                 .run_if(playing)
                 .in_set(GameSet::Movement),
-        );
+        )
+        // the wind does not stop when you pause
+        .add_systems(Update, sway_foliage.in_set(GameSet::Camera));
     }
 }
 
