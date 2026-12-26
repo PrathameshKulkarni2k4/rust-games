@@ -9,6 +9,7 @@ use bevy::core_pipeline::tonemapping::Tonemapping;
 use bevy::post_process::bloom::Bloom;
 use bevy::light::{CascadeShadowConfigBuilder, NotShadowCaster, VolumetricFog};
 use bevy::pbr::{DistanceFog, FogFalloff, ScreenSpaceAmbientOcclusion};
+use bevy::render::view::Msaa;
 use bevy::prelude::*;
 
 use crate::camera::ThirdPersonCamera;
@@ -1612,6 +1613,9 @@ pub fn setup(
             ..default()
         },
         // contact shading where walls meet the ground
+        // SSAO requires MSAA off - with the default Sample4 it logs an error every
+        // frame and never runs
+        Msaa::Off,
         ScreenSpaceAmbientOcclusion::default(),
         // volumetric light: the air itself scatters, so the sun and the street
         // lamps get haloes and the distance fills with haze
