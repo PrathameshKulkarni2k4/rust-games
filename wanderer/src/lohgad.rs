@@ -305,7 +305,7 @@ fn spawn_bastion(
             MeshMaterial3d(stone.clone()),
             Transform::from_xyz(mx, ground + height + 0.35, mz)
                 .with_rotation(Quat::from_rotation_y(-angle))
-                .with_scale(Vec3::new(0.8, 0.7, 1.0)),
+                .with_scale(Vec3::new(0.55, 0.55, 0.8)),
         ));
     }
 }
@@ -317,7 +317,9 @@ fn spawn_stairs(
     cube: &Handle<Mesh>,
     stone: &Handle<StandardMaterial>,
 ) {
-    const STEPS: usize = 190;
+    // a tread every 0.8 m of path: 88 m of climb over 263 m of path gives a
+    // 0.27 m rise per step, which is what a real stone stair does
+    const STEPS: usize = 330;
     for i in 0..STEPS {
         let t = i as f32 / (STEPS - 1) as f32;
         let point = path_point(t);
@@ -332,19 +334,19 @@ fn spawn_stairs(
             MeshMaterial3d(stone.clone()),
             Transform::from_xyz(point.x, ground - 0.45, point.y)
                 .with_rotation(Quat::from_rotation_y(yaw))
-                .with_scale(Vec3::new(5.4, 1.1, 1.35)),
+                .with_scale(Vec3::new(2.6, 0.5, 0.85)),
         ));
 
         // low side walls, so the stair has edges
         let normal = Vec2::new(-direction.y, direction.x);
         for hand in [-1.0f32, 1.0] {
-            let side = point + normal * hand * 2.9;
+            let side = point + normal * hand * 1.45;
             commands.spawn((
                 Mesh3d(cube.clone()),
                 MeshMaterial3d(stone.clone()),
-                Transform::from_xyz(side.x, ground + 0.5, side.y)
+                Transform::from_xyz(side.x, ground + 0.35, side.y)
                     .with_rotation(Quat::from_rotation_y(yaw))
-                    .with_scale(Vec3::new(0.5, 1.0, 1.4)),
+                    .with_scale(Vec3::new(0.3, 0.7, 0.85)),
             ));
         }
     }
@@ -393,7 +395,7 @@ fn wall_run(
             .with_scale(Vec3::new(thickness, wall_height, length)),
     ));
 
-    let count = (length / 2.4).max(1.0) as i32;
+    let count = (length / 1.8).max(1.0) as i32;
     for i in 0..count {
         let along = (i as f32 + 0.5) * (length / count as f32);
         let at = a + direction * along;
@@ -426,17 +428,18 @@ fn spawn_gate(
 
     // two round towers either side
     for side in [-1.0f32, 1.0] {
-        let at = local(side * 3.9, 4.5);
+        let at = local(side * 3.5, 3.5);
         commands.spawn((
             Mesh3d(tower_mesh.clone()),
             MeshMaterial3d(stone.clone()),
-            Transform::from_xyz(at.x, at.y, at.z),
+            Transform::from_xyz(at.x, at.y, at.z)
+                .with_scale(Vec3::new(0.82, 0.78, 0.82)),
         ));
     }
 
     // the arch: a semicircle of voussoirs, each turned to sit on the curve
-    const ARCH_RADIUS: f32 = 2.5;
-    const ARCH_SPRING: f32 = 4.6;
+    const ARCH_RADIUS: f32 = 1.7;
+    const ARCH_SPRING: f32 = 3.4;
     for i in 0..9 {
         let angle = std::f32::consts::PI * i as f32 / 8.0;
         let at = local(angle.cos() * ARCH_RADIUS, ARCH_SPRING + angle.sin() * ARCH_RADIUS);
@@ -445,7 +448,7 @@ fn spawn_gate(
             MeshMaterial3d(stone.clone()),
             Transform::from_xyz(at.x, at.y, at.z)
                 .with_rotation(turn * Quat::from_rotation_z(angle - std::f32::consts::FRAC_PI_2))
-                .with_scale(Vec3::new(0.9, 0.65, 1.8)),
+                .with_scale(Vec3::new(0.55, 0.42, 1.5)),
         ));
     }
 
@@ -456,17 +459,17 @@ fn spawn_gate(
         MeshMaterial3d(stone.clone()),
         Transform::from_xyz(top.x, top.y, top.z)
             .with_rotation(turn)
-            .with_scale(Vec3::new(8.6, 1.2, 2.0)),
+            .with_scale(Vec3::new(5.4, 1.0, 1.7)),
     ));
 
     // the doorway: dark, so it reads as an opening, and lower than the arch
-    let door = local(0.0, 2.6);
+    let door = local(0.0, 1.8);
     commands.spawn((
         Mesh3d(cube.clone()),
         MeshMaterial3d(dark.clone()),
         Transform::from_xyz(door.x, door.y, door.z)
             .with_rotation(turn)
-            .with_scale(Vec3::new(3.4, 5.2, 0.4)),
+            .with_scale(Vec3::new(2.3, 3.6, 0.4)),
     ));
 
     // a step in front of the gate
@@ -477,7 +480,7 @@ fn spawn_gate(
         MeshMaterial3d(stone.clone()),
         Transform::from_xyz(step.x + out.x, height - 0.2, step.z + out.z)
             .with_rotation(turn)
-            .with_scale(Vec3::new(7.0, 0.6, 3.0)),
+            .with_scale(Vec3::new(3.4, 0.5, 2.0)),
     ));
 }
 
@@ -588,13 +591,13 @@ pub fn spawn_lohagad(
     // ---- buruj: a round bastion at every corner of the plateau, and along the
     // spur, so the wall line is broken by towers the way a hill fort's is
     for corner in PLATEAU {
-        spawn_bastion(commands, &tower, &cube, &stone, corner, PLATEAU_HEIGHT, 4.6, 8.0);
+        spawn_bastion(commands, &tower, &cube, &stone, corner, PLATEAU_HEIGHT, 3.4, 7.0);
     }
     for mid in [SPUR[1], SPUR[2]] {
-        spawn_bastion(commands, &tower, &cube, &stone, mid, SPUR_HEIGHT, 3.2, 6.0);
+        spawn_bastion(commands, &tower, &cube, &stone, mid, SPUR_HEIGHT, 2.6, 5.0);
     }
     // the round bastion at the spur tip
-    spawn_bastion(commands, &tower, &cube, &stone, SPUR[3], SPUR_HEIGHT, 5.0, 9.0);
+    spawn_bastion(commands, &tower, &cube, &stone, SPUR[3], SPUR_HEIGHT, 3.8, 7.0);
 
     // ---- the stairway up the approach
     spawn_stairs(commands, &cube, &stone);
