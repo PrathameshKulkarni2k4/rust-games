@@ -119,7 +119,9 @@ pub fn height_at(x: f32, z: f32) -> f32 {
     let p = Vec2::new(x, z);
     let mut height = valley(x, z);
 
-    let distance = plateau_distance(p);
+    // the rim is rock, not a polygon: nudge the cliff line in and out
+    let jag = (x * 0.31).sin() * (z * 0.27).cos() * 1.6 + (x * 0.83 + z * 0.71).sin() * 0.7;
+    let distance = plateau_distance(p) + jag;
     if distance < 0.0 {
         height = PLATEAU_HEIGHT;
     } else if distance < CLIFF {
@@ -368,6 +370,16 @@ fn wall_run(
     let yaw = (b.x - a.x).atan2(b.y - a.y);
     let direction = (b - a) / length;
 
+    // a battered base: wider at the foot than at the wall, the way a fort wall
+    // is built to shed a cannonball
+    commands.spawn((
+        Mesh3d(mesh.clone()),
+        MeshMaterial3d(material.clone()),
+        Transform::from_xyz(middle.x, height + 0.7, middle.y)
+            .with_rotation(Quat::from_rotation_y(yaw))
+            .with_scale(Vec3::new(thickness * 1.8, 1.4, length)),
+    ));
+
     commands.spawn((
         Mesh3d(mesh.clone()),
         MeshMaterial3d(material.clone()),
@@ -399,33 +411,67 @@ fn spawn_gate(
     dark: &Handle<StandardMaterial>,
     spot: Vec2,
     height: f32,
+    yaw: f32,
 ) {
+    let turn = Quat::from_rotation_y(yaw);
+    let local = |x: f32, y: f32| -> Vec3 {
+        let v = turn * Vec3::new(x, y, 0.0);
+        Vec3::new(spot.x + v.x, height + y, spot.y + v.z)
+    };
+
+    // two round towers either side
     for side in [-1.0f32, 1.0] {
+        let at = local(side * 3.9, 4.5);
         commands.spawn((
             Mesh3d(tower_mesh.clone()),
             MeshMaterial3d(stone.clone()),
-            Transform::from_xyz(spot.x + side * 4.0, height + 4.5, spot.y),
+            Transform::from_xyz(at.x, at.y, at.z),
         ));
     }
-    // the lintel and the arch band over the opening
+
+    // the arch: a semicircle of voussoirs, each turned to sit on the curve
+    const ARCH_RADIUS: f32 = 2.5;
+    const ARCH_SPRING: f32 = 4.6;
+    for i in 0..9 {
+        let angle = std::f32::consts::PI * i as f32 / 8.0;
+        let at = local(angle.cos() * ARCH_RADIUS, ARCH_SPRING + angle.sin() * ARCH_RADIUS);
+        commands.spawn((
+            Mesh3d(cube.clone()),
+            MeshMaterial3d(stone.clone()),
+            Transform::from_xyz(at.x, at.y, at.z)
+                .with_rotation(turn * Quat::from_rotation_z(angle - std::f32::consts::FRAC_PI_2))
+                .with_scale(Vec3::new(0.9, 0.65, 1.8)),
+        ));
+    }
+
+    // the wall over the arch, up to the parapet
+    let top = local(0.0, ARCH_SPRING + ARCH_RADIUS + 1.0);
     commands.spawn((
         Mesh3d(cube.clone()),
         MeshMaterial3d(stone.clone()),
-        Transform::from_xyz(spot.x, height + 7.0, spot.y)
-            .with_scale(Vec3::new(9.5, 1.4, 2.4)),
+        Transform::from_xyz(top.x, top.y, top.z)
+            .with_rotation(turn)
+            .with_scale(Vec3::new(8.6, 1.2, 2.0)),
     ));
-    // the doorway itself, dark, so it reads as an opening
+
+    // the doorway: dark, so it reads as an opening, and lower than the arch
+    let door = local(0.0, 2.6);
     commands.spawn((
         Mesh3d(cube.clone()),
         MeshMaterial3d(dark.clone()),
-        Transform::from_xyz(spot.x, height + 3.2, spot.y)
-            .with_scale(Vec3::new(3.4, 6.4, 0.4)),
+        Transform::from_xyz(door.x, door.y, door.z)
+            .with_rotation(turn)
+            .with_scale(Vec3::new(3.4, 5.2, 0.4)),
     ));
-    // a step in front
+
+    // a step in front of the gate
+    let step = local(0.0, 0.0);
+    let out = turn * Vec3::new(0.0, 0.0, 1.8);
     commands.spawn((
         Mesh3d(cube.clone()),
         MeshMaterial3d(stone.clone()),
-        Transform::from_xyz(spot.x, height - 0.2, spot.y + 1.6)
+        Transform::from_xyz(step.x + out.x, height - 0.2, step.z + out.z)
+            .with_rotation(turn)
             .with_scale(Vec3::new(7.0, 0.6, 3.0)),
     ));
 }
@@ -536,8 +582,12 @@ pub fn spawn_lohagad(
     spawn_stairs(commands, &cube, &stone);
 
     // ---- the four gates
-    for (spot, height, _name) in gate_positions() {
-        spawn_gate(commands, &tower, &cube, &stone, &dark, spot, height);
+    for (index, (spot, height, _name)) in gate_positions().iter().enumerate() {
+        // each gate faces along the path at the height it stands at
+        let t = 0.22 + index as f32 * 0.22;
+        let ahead = path_point((t + 0.01).min(1.0));
+        let yaw = (ahead.x - spot.x).atan2(ahead.y - spot.y);
+        spawn_gate(commands, &tower, &cube, &stone, &dark, *spot, *height, yaw);
     }
 
     // ---- ruins on the plateau: broken walls, a tomb, a water tank

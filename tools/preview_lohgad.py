@@ -60,6 +60,9 @@ def height_at(px, pz):
         dd, _ = seg_dist(px, pz, PLATEAU[i], PLATEAU[(i+1) % n])
         d = np.minimum(d, dd)
     d = np.where(inside, -1.0, d)
+    # the rim is rock, not a polygon: same jag the game uses
+    jag = np.sin(px * 0.31) * np.cos(pz * 0.27) * 1.6 + np.sin(px * 0.83 + pz * 0.71) * 0.7
+    d = d + jag
     h = np.where(d < 0, PLATEAU_HEIGHT, h)
     cliff = (d >= 0) & (d < CLIFF)
     h = np.where(cliff, np.maximum(h, PLATEAU_HEIGHT * (1.0 - smoothstep(0, CLIFF, d))), h)
