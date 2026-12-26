@@ -38,10 +38,6 @@ fn to_panel(x: f32, z: f32, panel: f32) -> (f32, f32) {
     ((x + WORLD_HALF) * scale, (z + WORLD_HALF) * scale)
 }
 
-fn scale_for(panel: f32) -> f32 {
-    panel / (WORLD_HALF * 2.0)
-}
-
 pub fn setup_map(mut commands: Commands) {
     commands
         .spawn((
