@@ -9,4 +9,7 @@ edition = "2021"
 gltf-model = []
 
 [dependencies]
-bevy = "0.20.1"
+# jpeg is not in Bevy's default features, and the PBR texture sets are JPEG.
+# Without it the textures fail to load and any material that references them
+# never becomes ready - which makes the geometry that uses them invisible.
+bevy = { version = "0.20.1", features = ["jpeg"] }
