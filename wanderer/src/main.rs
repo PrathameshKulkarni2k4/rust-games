@@ -47,6 +47,7 @@ mod perf;
 mod peth;
 mod player;
 mod police;
+mod quality;
 mod rig;
 mod save;
 mod session;
@@ -74,6 +75,7 @@ use physics::PhysicsPlugin;
 use perf::PerfPlugin;
 use player::PlayerPlugin;
 use police::PolicePlugin;
+use quality::QualityPlugin;
 use rig::RigPlugin;
 use session::SessionPlugin;
 use shared::{GameSet, Mode};
@@ -134,6 +136,7 @@ fn main() {
             EffectsPlugin,
             RigPlugin,
             PerfPlugin,
+            QualityPlugin,
             CharacterPlugin,
         ));
 

@@ -180,7 +180,7 @@ pub fn update_hud(
                 level => "*".repeat(level as usize),
             };
             format!(
-                "WANDERER v{}   {}/{} shards   wanted: {}   attempts {}   ${}   rank {}\n{:.0} fps  {:.1} ms  {}   {}\n{}\n{}\nWASD   SPACE jump   F car   M map   ESC pause   N mute",
+                "WANDERER v{}   {}/{} shards   wanted: {}   attempts {}   ${}   rank {}\n{:.0} fps  {:.1} ms  {}   {}\n{}\n{}\nWASD   SPACE jump   F car   M map   F1 quality   ESC pause   N mute",
                 env!("CARGO_PKG_VERSION"),
                 progress.collected,
                 progress.total,

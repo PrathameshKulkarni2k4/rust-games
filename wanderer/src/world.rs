@@ -48,6 +48,10 @@ pub struct Art {
     pub brick: Handle<StandardMaterial>,
     pub glass: Handle<StandardMaterial>,
     pub stone: Handle<StandardMaterial>,
+    /// Awnings over the shopfronts.
+    pub awning: Handle<StandardMaterial>,
+    /// Signboards, and the dark glass of upper-floor windows.
+    pub window: Handle<StandardMaterial>,
     pub paint: Handle<StandardMaterial>,
     pub cop_light: Handle<StandardMaterial>,
     pub car_glass: Handle<StandardMaterial>,
@@ -810,8 +814,136 @@ fn spawn_budhwar(
         buildings.push((x, z, width * 0.5, depth * 0.5));
     }
 
+    // ---- facade detail: shopfront, awning, signboard, windows
+    //
+    // Each building faces whichever street is nearest. The detail is placed on
+    // that face, in the building's own local frame, so it sits flush with the
+    // wall whatever angle the footprint is at.
+    let road_midpoints: Vec<Vec2> = BUDHWAR_STREETS
+        .iter()
+        .map(|&(x1, z1, x2, z2, _)| Vec2::new((x1 + x2) * 0.5, (z1 + z2) * 0.5))
+        .collect();
+
+    for &(x, z, width, depth, height, rotation) in BUDHWAR_BUILDINGS.iter() {
+        if height < 6.0 || width < 3.0 || depth < 3.0 {
+            continue;
+        }
+        let here = Vec2::new(x, z);
+
+        // the nearest street midpoint decides which way the front faces
+        let mut nearest = f32::MAX;
+        let mut to_road = Vec2::ZERO;
+        for midpoint in &road_midpoints {
+            let distance = midpoint.distance(here);
+            if distance < nearest {
+                nearest = distance;
+                to_road = (*midpoint - here).normalize_or_zero();
+            }
+        }
+        if nearest > 12.0 {
+            continue;
+        }
+
+        // building local axes in world XZ: X is (cos r, sin r), Z is (-sin r, cos r)
+        let axis_x = Vec2::new(rotation.cos(), rotation.sin());
+        let axis_z = Vec2::new(-rotation.sin(), rotation.cos());
+        let lx = to_road.dot(axis_x);
+        let lz = to_road.dot(axis_z);
+
+        // which face is the front, its outward direction, and how wide it is
+        let (front, half, face_width, face_is_x) = if lx.abs() >= lz.abs() {
+            (axis_x * lx.signum(), width * 0.5, depth, true)
+        } else {
+            (axis_z * lz.signum(), depth * 0.5, width, false)
+        };
+        let turn = Quat::from_rotation_y(-rotation);
+
+        let mut add = |offset: f32, y: f32, along: f32, thick: f32, tall: f32, material: Handle<StandardMaterial>| {
+            let at = here + front * (half + offset);
+            let size = if face_is_x {
+                Vec3::new(thick, tall, along)
+            } else {
+                Vec3::new(along, tall, thick)
+            };
+            commands.spawn((
+                Mesh3d(art.cube.clone()),
+                MeshMaterial3d(material),
+                Transform::from_xyz(at.x, y, at.y)
+                    .with_rotation(turn)
+                    .with_scale(size),
+                NotShadowCaster,
+                CityEntity,
+            ));
+        };
+
+        // shopfront: the ground floor, slightly proud of the wall
+        add(0.10, 1.6, face_width * 0.94, 0.22, 2.9, art.brick.clone());
+        // awning over it
+        add(0.70, 3.25, face_width * 0.90, 1.30, 0.18, art.awning.clone());
+        // signboard above the awning
+        add(0.24, 4.15, face_width * 0.72, 0.16, 0.90, art.paint.clone());
+        // dark glass on the floors above
+        if height > 8.0 {
+            let glass = height - 5.6;
+            add(0.05, 5.6 + glass * 0.5, face_width * 0.82, 0.12, glass, art.window.clone());
+        }
+    }
+
+    // ---- road detail: zebra crossings and drains
+    spawn_road_detail(commands, art);
+
     // ---- landmarks, projected from real coordinates
     spawn_budhwar_landmarks(commands, art, buildings);
+}
+
+/// Zebra crossings on the arterials and drain covers along the kerbs.
+fn spawn_road_detail(commands: &mut Commands, art: &Art) {
+    use crate::budhwar_streets::{width_for, BUDHWAR_STREETS};
+
+    for (index, &(x1, z1, x2, z2, kind)) in BUDHWAR_STREETS.iter().enumerate() {
+        let from = Vec2::new(x1, z1);
+        let to = Vec2::new(x2, z2);
+        let length = from.distance(to);
+        if length < 4.0 {
+            continue;
+        }
+        let direction = (to - from) / length;
+        let normal = Vec2::new(-direction.y, direction.x);
+        let yaw = (to.x - from.x).atan2(to.y - from.y);
+        let width = width_for(kind);
+        let mid = (from + to) * 0.5;
+
+        // a zebra crossing on every third arterial, six bars across the road
+        if kind >= 2 && index % 3 == 0 && length > 10.0 {
+            for bar in 0..6 {
+                let offset = (bar as f32 - 2.5) * 0.9;
+                let at = mid + direction * offset;
+                commands.spawn((
+                    Mesh3d(art.cube.clone()),
+                    MeshMaterial3d(art.paint.clone()),
+                    Transform::from_xyz(at.x, 0.09, at.y)
+                        .with_rotation(Quat::from_rotation_y(yaw))
+                        .with_scale(Vec3::new(width * 0.8, 0.02, 0.45)),
+                    NotShadowCaster,
+                    CityEntity,
+                ));
+            }
+        }
+
+        // a drain cover at the kerb on every fourth street
+        if kind >= 1 && index % 4 == 0 {
+            let at = mid + normal * (width * 0.5 - 0.5);
+            commands.spawn((
+                Mesh3d(art.cube.clone()),
+                MeshMaterial3d(art.lamp_metal.clone()),
+                Transform::from_xyz(at.x, 0.085, at.y)
+                    .with_rotation(Quat::from_rotation_y(yaw))
+                    .with_scale(Vec3::new(0.7, 0.02, 0.7)),
+                NotShadowCaster,
+                CityEntity,
+            ));
+        }
+    }
 }
 
 /// The landmark positions, in game metres, from their real latitude and longitude.
@@ -984,6 +1116,17 @@ pub fn setup(
         stone: materials.add(StandardMaterial {
             base_color: Color::srgb(0.38, 0.40, 0.44),
             perceptual_roughness: 0.85,
+            ..default()
+        }),
+        awning: materials.add(StandardMaterial {
+            base_color: Color::srgb(0.55, 0.16, 0.14),
+            perceptual_roughness: 0.9,
+            ..default()
+        }),
+        window: materials.add(StandardMaterial {
+            base_color: Color::srgb(0.08, 0.10, 0.14),
+            metallic: 0.2,
+            perceptual_roughness: 0.35,
             ..default()
         }),
         paint: materials.add(StandardMaterial {
