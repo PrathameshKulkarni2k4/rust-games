@@ -1424,7 +1424,7 @@ pub fn setup(
         walls,
     };
 
-    crate::lohgad::spawn_lohgad(&mut commands, &mut meshes, &mut materials, &art);
+    crate::lohgad::spawn_lohgad(&mut commands, &mut meshes, &mut materials, &mut images, &art);
     spawn_shards(&mut commands, &art, &session.shards);
     crate::effects::spawn_skid_pool(&mut commands, &art);
 

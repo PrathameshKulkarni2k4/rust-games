@@ -121,6 +121,32 @@ pub fn height_at(x: f32, z: f32) -> f32 {
     height
 }
 
+/// The plateau top as a mesh: the triangle itself, at plateau height.
+fn plateau_cap() -> Mesh {
+    let lift = PLATEAU_HEIGHT + 0.06;
+    let positions = vec![
+        [NORTH_WEST.x, lift, NORTH_WEST.y],
+        [EAST.x, lift, EAST.y],
+        [SOUTH.x, lift, SOUTH.y],
+    ];
+    let normals = vec![[0.0, 1.0, 0.0]; 3];
+    let uvs = vec![
+        [NORTH_WEST.x / 10.0, NORTH_WEST.y / 10.0],
+        [EAST.x / 10.0, EAST.y / 10.0],
+        [SOUTH.x / 10.0, SOUTH.y / 10.0],
+    ];
+
+    let mut mesh = Mesh::new(
+        PrimitiveTopology::TriangleList,
+        RenderAssetUsages::RENDER_WORLD | RenderAssetUsages::MAIN_WORLD,
+    );
+    mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, positions);
+    mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, normals);
+    mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, uvs);
+    mesh.insert_indices(Indices::U32(vec![0, 1, 2]));
+    mesh
+}
+
 /// The terrain mesh: a grid whose vertices take their height from `height_at`.
 pub fn terrain_mesh(segments: u32, size: f32) -> Mesh {
     let count = segments + 1;
@@ -201,15 +227,21 @@ pub fn spawn_lohgad(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
+    images: &mut Assets<Image>,
     art: &Art,
 ) {
+    let rock_texture = images.add(crate::textures::rock());
+    let grass_texture = images.add(crate::textures::grass());
+
     let rock = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.36, 0.35, 0.30),
+        base_color: Color::WHITE,
+        base_color_texture: Some(rock_texture),
         perceptual_roughness: 0.95,
         ..default()
     });
     let grass = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.30, 0.38, 0.20),
+        base_color: Color::WHITE,
+        base_color_texture: Some(grass_texture),
         perceptual_roughness: 0.95,
         ..default()
     });
@@ -220,21 +252,23 @@ pub fn spawn_lohgad(
     });
 
     // ---- terrain
-    let terrain = meshes.add(terrain_mesh(96, WORLD_HALF * 2.0));
+    let terrain = meshes.add(terrain_mesh(160, WORLD_HALF * 2.0));
     commands.spawn((
         Mesh3d(terrain),
         MeshMaterial3d(rock),
         Transform::IDENTITY,
     ));
 
-    // ---- the plateau top, grassed, just above the rock
-    let cap = meshes.add(Cuboid::new(1.0, 1.0, 1.0));
+    // ---- the plateau top, grassed.
+    //
+    // This used to be a 180x130 box, which hung out over the cliff as a floating
+    // green slab. It is now the plateau triangle itself, nothing more.
     commands.spawn((
-        Mesh3d(cap.clone()),
+        Mesh3d(meshes.add(plateau_cap())),
         MeshMaterial3d(grass),
-        Transform::from_xyz(20.0, PLATEAU_HEIGHT + 0.05, 40.0)
-            .with_scale(Vec3::new(180.0, 0.1, 130.0)),
+        Transform::IDENTITY,
     ));
+    let cap = meshes.add(Cuboid::new(1.0, 1.0, 1.0));
 
     // ---- walls along the plateau rim
     let rim = [NORTH_WEST, EAST, SOUTH];

@@ -262,6 +262,57 @@ pub fn brick_normal() -> Image {
     })
 }
 
+
+/// Rock: the basalt of the Sahyadri, dark and layered, with cracks.
+pub fn rock() -> Image {
+    let mut pixels = Vec::with_capacity((SIZE * SIZE * 4) as usize);
+    for y in 0..SIZE {
+        for x in 0..SIZE {
+            let (fx, fy) = (x as f32 / SIZE as f32, y as f32 / SIZE as f32);
+            let coarse = noise(fx * 5.0, fy * 5.0, 21);
+            let fine = noise(fx * 40.0, fy * 40.0, 22);
+            // horizontal layering, the way basalt breaks
+            let layer = (fy * 14.0 + noise(fx * 3.0, fy * 3.0, 23) * 2.0).sin() * 0.5 + 0.5;
+            let crack = noise(fx * 9.0, fy * 9.0, 24);
+            let mut tone = 0.22 + coarse * 0.12 + fine * 0.05 + layer * 0.06;
+            if crack > 0.72 {
+                tone -= (crack - 0.72) * 0.9;
+            }
+            let tone = tone.clamp(0.0, 1.0);
+            pixels.extend_from_slice(&[
+                (tone * 1.02 * 255.0) as u8,
+                (tone * 0.98 * 255.0) as u8,
+                (tone * 0.88 * 255.0) as u8,
+                255,
+            ]);
+        }
+    }
+    image_from(pixels)
+}
+
+/// Grass on the table top: dry green with patches, not a flat green.
+pub fn grass() -> Image {
+    let mut pixels = Vec::with_capacity((SIZE * SIZE * 4) as usize);
+    for y in 0..SIZE {
+        for x in 0..SIZE {
+            let (fx, fy) = (x as f32 / SIZE as f32, y as f32 / SIZE as f32);
+            let patch = noise(fx * 4.0, fy * 4.0, 31);
+            let blade = noise(fx * 60.0, fy * 60.0, 32);
+            let dry = noise(fx * 11.0, fy * 11.0, 33);
+            let tone = 0.34 + patch * 0.16 + blade * 0.10;
+            // dry straw-coloured patches
+            let straw = (dry - 0.55).max(0.0) * 0.8;
+            pixels.extend_from_slice(&[
+                ((tone + straw) * 1.05 * 255.0) as u8,
+                ((tone + straw * 0.9) * 255.0) as u8,
+                ((tone * 0.72) * 255.0) as u8,
+                255,
+            ]);
+        }
+    }
+    image_from(pixels)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
