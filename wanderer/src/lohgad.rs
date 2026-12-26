@@ -1,12 +1,11 @@
 //! Lohagad — the Iron Fort above the Pawna valley.
 //!
-//! Built from the fort's actual shape: a triangular basalt table top rising
-//! about 90 m, with the Vinchukata — the scorpion's tail — running out from its
-//! north-west corner, and the approach climbing through four gates in sequence:
-//! Ganesh, Narayan, Hanuman, then the Maha Darwaja onto the plateau.
+//! Shape from the fort itself: an irregular basalt table top, a curving
+//! Vinchukata spur out to the north-west, and the approach climbing through four
+//! gates — Ganesh, Narayan, Hanuman, then the Maha Darwaja.
 //!
-//! The height field is a function, not a mesh, so the player's feet, the walls
-//! and the trees all agree about where the ground is.
+//! The terrain is a height FUNCTION, so the player's feet, the walls, the trees
+//! and the shards all agree about where the ground is.
 
 use bevy::asset::RenderAssetUsages;
 use bevy::mesh::{Indices, PrimitiveTopology};
@@ -15,22 +14,31 @@ use bevy::prelude::*;
 use crate::config::*;
 use crate::world::Art;
 
-/// Height of the table top above the valley floor.
 pub const PLATEAU_HEIGHT: f32 = 88.0;
-/// The spur sits lower than the plateau, as it does on the real fort.
 pub const SPUR_HEIGHT: f32 = 70.0;
-/// How far the cliff takes to fall away.
-const CLIFF: f32 = 14.0;
+const CLIFF: f32 = 16.0;
 
-/// The plateau is a triangle: north-west corner, east corner, south corner.
-const NORTH_WEST: Vec2 = Vec2::new(-70.0, -30.0);
-const EAST: Vec2 = Vec2::new(120.0, 40.0);
-const SOUTH: Vec2 = Vec2::new(10.0, 110.0);
+/// The plateau outline: an irregular hexagon, longer than it is wide, the way
+/// the real table top runs.
+const PLATEAU: [Vec2; 6] = [
+    Vec2::new(-70.0, -30.0),
+    Vec2::new(20.0, -55.0),
+    Vec2::new(115.0, 5.0),
+    Vec2::new(120.0, 45.0),
+    Vec2::new(40.0, 105.0),
+    Vec2::new(-30.0, 70.0),
+];
 
-/// Tip of the Vinchukata, running out to the north-west.
-const SPUR_TIP: Vec2 = Vec2::new(-215.0, -95.0);
+/// The Vinchukata: a curving spine running out to the north-west, narrowing to
+/// a point — the scorpion's tail.
+const SPUR: [Vec2; 4] = [
+    Vec2::new(-70.0, -30.0),
+    Vec2::new(-140.0, -50.0),
+    Vec2::new(-190.0, -80.0),
+    Vec2::new(-215.0, -95.0),
+];
 
-/// The approach: from Lohagadwadi at the foot, up the spur, to the south corner.
+/// The approach: from Lohagadwadi at the foot, up to the south corner.
 const PATH: [Vec2; 4] = [
     Vec2::new(40.0, 210.0),
     Vec2::new(28.0, 170.0),
@@ -43,45 +51,69 @@ fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
-/// Distance from a point to a segment, and how far along the segment that is.
 fn segment_distance(point: Vec2, a: Vec2, b: Vec2) -> (f32, f32) {
     let along = b - a;
     let t = ((point - a).dot(along) / along.length_squared().max(1e-6)).clamp(0.0, 1.0);
     (point.distance(a + along * t), t)
 }
 
-fn inside_triangle(p: Vec2, a: Vec2, b: Vec2, c: Vec2) -> bool {
-    let d1 = (p - b).perp_dot(a - b);
-    let d2 = (p - c).perp_dot(b - c);
-    let d3 = (p - a).perp_dot(c - a);
-    let negative = d1 < 0.0 || d2 < 0.0 || d3 < 0.0;
-    let positive = d1 > 0.0 || d2 > 0.0 || d3 > 0.0;
-    !(negative && positive)
+fn inside_polygon(p: Vec2, poly: &[Vec2]) -> bool {
+    let mut inside = false;
+    let n = poly.len();
+    for i in 0..n {
+        let a = poly[i];
+        let b = poly[(i + 1) % n];
+        if (a.y > p.y) != (b.y > p.y) {
+            let cross = a.x + (p.y - a.y) / (b.y - a.y) * (b.x - a.x);
+            if p.x < cross {
+                inside = !inside;
+            }
+        }
+    }
+    inside
 }
 
-/// Distance to the plateau triangle: negative inside it.
+/// Distance to the plateau outline: negative inside it.
 fn plateau_distance(p: Vec2) -> f32 {
-    if inside_triangle(p, NORTH_WEST, EAST, SOUTH) {
+    if inside_polygon(p, &PLATEAU) {
         return -1.0;
     }
-    let d1 = segment_distance(p, NORTH_WEST, EAST).0;
-    let d2 = segment_distance(p, EAST, SOUTH).0;
-    let d3 = segment_distance(p, SOUTH, NORTH_WEST).0;
-    d1.min(d2).min(d3)
+    let n = PLATEAU.len();
+    let mut best = f32::MAX;
+    for i in 0..n {
+        let d = segment_distance(p, PLATEAU[i], PLATEAU[(i + 1) % n]).0;
+        if d < best {
+            best = d;
+        }
+    }
+    best
 }
 
-/// The valley floor: gentle rolling ground, not a flat plane.
+/// Distance to the spur spine, and how far along it that is (0 at the plateau,
+/// 1 at the tip).
+fn spur_distance(p: Vec2) -> (f32, f32) {
+    let mut best = f32::MAX;
+    let mut best_t = 0.0;
+    for i in 0..SPUR.len() - 1 {
+        let (d, t) = segment_distance(p, SPUR[i], SPUR[i + 1]);
+        if d < best {
+            best = d;
+            best_t = (i as f32 + t) / (SPUR.len() - 1) as f32;
+        }
+    }
+    (best, best_t)
+}
+
+/// The valley floor: rolling ground, not a plane.
 fn valley(x: f32, z: f32) -> f32 {
     2.0 + (x * 0.045).sin() * 1.4 + (z * 0.06).cos() * 1.1 + (x * 0.013 + z * 0.017).sin() * 2.2
 }
 
-/// The ground height at any point of the world. Everything that needs to know
-/// where the ground is asks this.
+/// The ground height at any point of the world.
 pub fn height_at(x: f32, z: f32) -> f32 {
     let p = Vec2::new(x, z);
     let mut height = valley(x, z);
 
-    // the plateau, with a cliff around it
     let distance = plateau_distance(p);
     if distance < 0.0 {
         height = PLATEAU_HEIGHT;
@@ -90,23 +122,21 @@ pub fn height_at(x: f32, z: f32) -> f32 {
         height = height.max(PLATEAU_HEIGHT * fall);
     }
 
-    // the Vinchukata: narrow at the tip, wider where it meets the plateau
-    let (spur_distance, along) = segment_distance(p, NORTH_WEST, SPUR_TIP);
-    let half_width = 9.0 - 7.0 * along;
-    if spur_distance < half_width {
+    let (spur_d, along) = spur_distance(p);
+    let half_width = 10.0 - 8.0 * along;
+    if spur_d < half_width {
         height = height.max(SPUR_HEIGHT);
-    } else if spur_distance < half_width + 8.0 {
-        let fall = 1.0 - smoothstep(half_width, half_width + 8.0, spur_distance);
+    } else if spur_d < half_width + 8.0 {
+        let fall = 1.0 - smoothstep(half_width, half_width + 8.0, spur_d);
         height = height.max(SPUR_HEIGHT * fall);
     }
 
-    // the approach: a stepped ramp from the valley up to the south corner
     let mut nearest = f32::MAX;
     let mut nearest_t = 0.0;
     for pair in 0..PATH.len() - 1 {
-        let (distance, t) = segment_distance(p, PATH[pair], PATH[pair + 1]);
-        if distance < nearest {
-            nearest = distance;
+        let (d, t) = segment_distance(p, PATH[pair], PATH[pair + 1]);
+        if d < nearest {
+            nearest = d;
             nearest_t = (pair as f32 + t) / (PATH.len() - 1) as f32;
         }
     }
@@ -121,20 +151,22 @@ pub fn height_at(x: f32, z: f32) -> f32 {
     height
 }
 
-/// The plateau top as a mesh: the triangle itself, at plateau height.
+/// The plateau top as a mesh: the polygon itself, triangulated as a fan.
 fn plateau_cap() -> Mesh {
     let lift = PLATEAU_HEIGHT + 0.06;
-    let positions = vec![
-        [NORTH_WEST.x, lift, NORTH_WEST.y],
-        [EAST.x, lift, EAST.y],
-        [SOUTH.x, lift, SOUTH.y],
-    ];
-    let normals = vec![[0.0, 1.0, 0.0]; 3];
-    let uvs = vec![
-        [NORTH_WEST.x / 10.0, NORTH_WEST.y / 10.0],
-        [EAST.x / 10.0, EAST.y / 10.0],
-        [SOUTH.x / 10.0, SOUTH.y / 10.0],
-    ];
+    let mut positions = Vec::new();
+    let mut normals = Vec::new();
+    let mut uvs = Vec::new();
+    let mut indices = Vec::new();
+
+    for vertex in PLATEAU {
+        positions.push([vertex.x, lift, vertex.y]);
+        normals.push([0.0, 1.0, 0.0]);
+        uvs.push([vertex.x / 10.0, vertex.y / 10.0]);
+    }
+    for i in 1..PLATEAU.len() - 1 {
+        indices.extend_from_slice(&[0, i as u32 + 1, i as u32]);
+    }
 
     let mut mesh = Mesh::new(
         PrimitiveTopology::TriangleList,
@@ -143,7 +175,7 @@ fn plateau_cap() -> Mesh {
     mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, positions);
     mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, normals);
     mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, uvs);
-    mesh.insert_indices(Indices::U32(vec![0, 1, 2]));
+    mesh.insert_indices(Indices::U32(indices));
     mesh
 }
 
@@ -162,7 +194,6 @@ pub fn terrain_mesh(segments: u32, size: f32) -> Mesh {
             let z = -size * 0.5 + j as f32 * step;
             positions.push([x, height_at(x, z), z]);
 
-            // the normal from central differences, so the cliffs shade correctly
             let e = 1.0;
             let dx = height_at(x + e, z) - height_at(x - e, z);
             let dz = height_at(x, z + e) - height_at(x, z - e);
@@ -195,24 +226,25 @@ pub fn terrain_mesh(segments: u32, size: f32) -> Mesh {
     mesh
 }
 
-/// The fort's outline for the map screens: the plateau rim, the spur, the
-/// approach and the gates. Same shape the minimap and the full map draw.
+/// The fort's outline for the map screens: the plateau rim, the spur, the path.
 pub fn outline() -> Vec<(f32, f32, f32, f32, u8)> {
     let mut lines = Vec::new();
-    let rim = [NORTH_WEST, EAST, SOUTH];
-    for pair in 0..3 {
-        let a = rim[pair];
-        let b = rim[(pair + 1) % 3];
+    let n = PLATEAU.len();
+    for i in 0..n {
+        let a = PLATEAU[i];
+        let b = PLATEAU[(i + 1) % n];
         lines.push((a.x, a.y, b.x, b.y, 2));
     }
-    lines.push((NORTH_WEST.x, NORTH_WEST.y, SPUR_TIP.x, SPUR_TIP.y, 1));
-    for pair in 0..PATH.len() - 1 {
-        lines.push((PATH[pair].x, PATH[pair].y, PATH[pair + 1].x, PATH[pair + 1].y, 0));
+    for i in 0..SPUR.len() - 1 {
+        lines.push((SPUR[i].x, SPUR[i].y, SPUR[i + 1].x, SPUR[i + 1].y, 1));
+    }
+    for i in 0..PATH.len() - 1 {
+        lines.push((PATH[i].x, PATH[i].y, PATH[i + 1].x, PATH[i + 1].y, 0));
     }
     lines
 }
 
-/// Points along the approach where the four gates stand, with their heights.
+/// Where the four gates stand, and the height of the ground there.
 fn gate_positions() -> [(Vec2, f32, &'static str); 4] {
     [
         (Vec2::new(33.0, 178.0), PLATEAU_HEIGHT * 0.20, "Ganesh Darwaja"),
@@ -222,8 +254,90 @@ fn gate_positions() -> [(Vec2, f32, &'static str); 4] {
     ]
 }
 
-/// Builds the whole fort: terrain, walls, gates, bastions, tanks and trees.
-pub fn spawn_lohgad(
+/// A wall: a body and a row of merlons along the top, so it reads as a wall and
+/// not as a plank.
+fn wall_run(
+    commands: &mut Commands,
+    mesh: &Handle<Mesh>,
+    material: &Handle<StandardMaterial>,
+    a: Vec2,
+    b: Vec2,
+    height: f32,
+    wall_height: f32,
+    thickness: f32,
+) {
+    let length = a.distance(b);
+    if length < 1.0 {
+        return;
+    }
+    let middle = (a + b) * 0.5;
+    let yaw = (b.x - a.x).atan2(b.y - a.y);
+    let direction = (b - a) / length;
+
+    commands.spawn((
+        Mesh3d(mesh.clone()),
+        MeshMaterial3d(material.clone()),
+        Transform::from_xyz(middle.x, height + wall_height * 0.5, middle.y)
+            .with_rotation(Quat::from_rotation_y(yaw))
+            .with_scale(Vec3::new(thickness, wall_height, length)),
+    ));
+
+    let count = (length / 2.4).max(1.0) as i32;
+    for i in 0..count {
+        let along = (i as f32 + 0.5) * (length / count as f32);
+        let at = a + direction * along;
+        commands.spawn((
+            Mesh3d(mesh.clone()),
+            MeshMaterial3d(material.clone()),
+            Transform::from_xyz(at.x, height + wall_height + 0.35, at.y)
+                .with_rotation(Quat::from_rotation_y(yaw))
+                .with_scale(Vec3::new(thickness * 0.85, 0.7, 1.0)),
+        ));
+    }
+}
+
+/// A gate: two round towers, a lintel across, a dark doorway, and a step.
+fn spawn_gate(
+    commands: &mut Commands,
+    tower_mesh: &Handle<Mesh>,
+    cube: &Handle<Mesh>,
+    stone: &Handle<StandardMaterial>,
+    dark: &Handle<StandardMaterial>,
+    spot: Vec2,
+    height: f32,
+) {
+    for side in [-1.0f32, 1.0] {
+        commands.spawn((
+            Mesh3d(tower_mesh.clone()),
+            MeshMaterial3d(stone.clone()),
+            Transform::from_xyz(spot.x + side * 4.0, height + 4.5, spot.y),
+        ));
+    }
+    // the lintel and the arch band over the opening
+    commands.spawn((
+        Mesh3d(cube.clone()),
+        MeshMaterial3d(stone.clone()),
+        Transform::from_xyz(spot.x, height + 7.0, spot.y)
+            .with_scale(Vec3::new(9.5, 1.4, 2.4)),
+    ));
+    // the doorway itself, dark, so it reads as an opening
+    commands.spawn((
+        Mesh3d(cube.clone()),
+        MeshMaterial3d(dark.clone()),
+        Transform::from_xyz(spot.x, height + 3.2, spot.y)
+            .with_scale(Vec3::new(3.4, 6.4, 0.4)),
+    ));
+    // a step in front
+    commands.spawn((
+        Mesh3d(cube.clone()),
+        MeshMaterial3d(stone.clone()),
+        Transform::from_xyz(spot.x, height - 0.2, spot.y + 1.6)
+            .with_scale(Vec3::new(7.0, 0.6, 3.0)),
+    ));
+}
+
+/// Builds the whole fort.
+pub fn spawn_lohagad(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
@@ -246,83 +360,138 @@ pub fn spawn_lohgad(
         ..default()
     });
     let stone = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.44, 0.42, 0.38),
+        base_color: Color::srgb(0.46, 0.44, 0.40),
         perceptual_roughness: 0.9,
+        ..default()
+    });
+    let dark = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.03, 0.03, 0.04),
+        perceptual_roughness: 1.0,
         ..default()
     });
 
     // ---- terrain
-    let terrain = meshes.add(terrain_mesh(160, WORLD_HALF * 2.0));
     commands.spawn((
-        Mesh3d(terrain),
+        Mesh3d(meshes.add(terrain_mesh(160, WORLD_HALF * 2.0))),
         MeshMaterial3d(rock),
         Transform::IDENTITY,
     ));
 
-    // ---- the plateau top, grassed.
-    //
-    // This used to be a 180x130 box, which hung out over the cliff as a floating
-    // green slab. It is now the plateau triangle itself, nothing more.
+    // ---- the plateau top, grassed: the polygon itself
     commands.spawn((
         Mesh3d(meshes.add(plateau_cap())),
         MeshMaterial3d(grass),
         Transform::IDENTITY,
     ));
-    let cap = meshes.add(Cuboid::new(1.0, 1.0, 1.0));
 
-    // ---- walls along the plateau rim
-    let rim = [NORTH_WEST, EAST, SOUTH];
-    for pair in 0..3 {
-        let a = rim[pair];
-        let b = rim[(pair + 1) % 3];
-        wall_run(commands, &cap, &stone, a, b, PLATEAU_HEIGHT, 4.0, 1.2);
+    let cube = meshes.add(Cuboid::new(1.0, 1.0, 1.0));
+    let tower = meshes.add(Cylinder::new(2.2, 9.0));
+    let boulder = meshes.add(Sphere::new(1.0));
+
+    // ---- walls along the plateau rim, with merlons
+    let n = PLATEAU.len();
+    for i in 0..n {
+        wall_run(
+            commands,
+            &cube,
+            &stone,
+            PLATEAU[i],
+            PLATEAU[(i + 1) % n],
+            PLATEAU_HEIGHT,
+            4.0,
+            1.3,
+        );
     }
 
-    // ---- the Vinchukata: walls along both edges of the spur
+    // ---- walls along both edges of the spur
     for hand in [-1.0f32, 1.0] {
-        let along = SPUR_TIP - NORTH_WEST;
-        let normal = Vec2::new(-along.y, along.x).normalize();
-        let a = NORTH_WEST + normal * 8.0 * hand;
-        let b = SPUR_TIP + normal * 1.5 * hand;
-        wall_run(commands, &cap, &stone, a, b, SPUR_HEIGHT, 3.0, 0.9);
-    }
-    // the round bastion at the tip
-    commands.spawn((
-        Mesh3d(cap.clone()),
-        MeshMaterial3d(stone.clone()),
-        Transform::from_xyz(SPUR_TIP.x, SPUR_HEIGHT + 3.0, SPUR_TIP.y)
-            .with_scale(Vec3::new(9.0, 6.0, 9.0)),
-    ));
-
-    // ---- the four gates, each with a pair of bastions
-    for (spot, height, _name) in gate_positions() {
-        commands.spawn((
-            Mesh3d(cap.clone()),
-            MeshMaterial3d(stone.clone()),
-            Transform::from_xyz(spot.x, height + 3.0, spot.y)
-                .with_scale(Vec3::new(6.0, 6.0, 3.0)),
-        ));
-        for side in [-1.0f32, 1.0] {
-            commands.spawn((
-                Mesh3d(cap.clone()),
-                MeshMaterial3d(stone.clone()),
-                Transform::from_xyz(spot.x + side * 4.5, height + 4.0, spot.y)
-                    .with_scale(Vec3::new(3.0, 8.0, 3.0)),
-            ));
+        for i in 0..SPUR.len() - 1 {
+            let a = SPUR[i];
+            let b = SPUR[i + 1];
+            let along = (b - a).normalize();
+            let normal = Vec2::new(-along.y, along.x);
+            let taper_a = 10.0 - 8.0 * (i as f32 / (SPUR.len() - 1) as f32);
+            let taper_b = 10.0 - 8.0 * ((i + 1) as f32 / (SPUR.len() - 1) as f32);
+            wall_run(
+                commands,
+                &cube,
+                &stone,
+                a + normal * taper_a * hand,
+                b + normal * taper_b * hand,
+                SPUR_HEIGHT,
+                3.0,
+                0.9,
+            );
         }
     }
 
-    // ---- water tanks on the plateau
-    for (x, z) in [(60.0, 40.0), (90.0, 60.0), (-20.0, 20.0)] {
+    // ---- the round bastion at the spur tip
+    commands.spawn((
+        Mesh3d(tower.clone()),
+        MeshMaterial3d(stone.clone()),
+        Transform::from_xyz(SPUR[3].x, SPUR_HEIGHT + 4.5, SPUR[3].y)
+            .with_scale(Vec3::new(1.8, 1.0, 1.8)),
+    ));
+
+    // ---- the four gates
+    for (spot, height, _name) in gate_positions() {
+        spawn_gate(commands, &tower, &cube, &stone, &dark, spot, height);
+    }
+
+    // ---- ruins on the plateau: broken walls, a tomb, a water tank
+    for (a, b) in [
+        (Vec2::new(30.0, 20.0), Vec2::new(48.0, 26.0)),
+        (Vec2::new(62.0, 44.0), Vec2::new(78.0, 30.0)),
+        (Vec2::new(-20.0, 10.0), Vec2::new(-4.0, -2.0)),
+    ] {
+        wall_run(commands, &cube, &stone, a, b, PLATEAU_HEIGHT, 1.6, 1.0);
+    }
+    // a tomb: a low box with a dome
+    commands.spawn((
+        Mesh3d(cube.clone()),
+        MeshMaterial3d(stone.clone()),
+        Transform::from_xyz(70.0, PLATEAU_HEIGHT + 1.6, 62.0)
+            .with_scale(Vec3::new(7.0, 3.2, 7.0)),
+    ));
+    commands.spawn((
+        Mesh3d(meshes.add(Sphere::new(3.0))),
+        MeshMaterial3d(stone.clone()),
+        Transform::from_xyz(70.0, PLATEAU_HEIGHT + 3.2, 62.0),
+    ));
+
+    // water tanks
+    for (x, z) in [(40.0, 60.0), (88.0, 34.0), (-18.0, 26.0)] {
         commands.spawn((
-            Mesh3d(cap.clone()),
+            Mesh3d(cube.clone()),
             MeshMaterial3d(stone.clone()),
-            Transform::from_xyz(x, PLATEAU_HEIGHT + 0.8, z)
-                .with_scale(Vec3::new(5.0, 1.6, 5.0)),
+            Transform::from_xyz(x, PLATEAU_HEIGHT + 0.7, z)
+                .with_scale(Vec3::new(5.0, 1.4, 5.0)),
         ));
     }
 
-    // ---- trees on the slopes and the valley
+    // ---- boulders on the slopes, so the cliffs are not bare
+    for i in 0..90 {
+        let angle = i as f32 * 2.399_963;
+        let radius = 30.0 + (i as f32 * 5.3) % 180.0;
+        let x = radius * angle.cos();
+        let z = radius * angle.sin();
+        if x.abs() > WORLD_HALF - 6.0 || z.abs() > WORLD_HALF - 6.0 {
+            continue;
+        }
+        let ground = height_at(x, z);
+        if ground > PLATEAU_HEIGHT * 0.8 {
+            continue;
+        }
+        let size = 1.4 + (i as f32 * 0.37) % 2.6;
+        commands.spawn((
+            Mesh3d(boulder.clone()),
+            MeshMaterial3d(rock.clone()),
+            Transform::from_xyz(x, ground + size * 0.3, z)
+                .with_scale(Vec3::new(size, size * 0.6, size * 0.8)),
+        ));
+    }
+
+    // ---- trees on the lower slopes and the valley
     for i in 0..140 {
         let angle = i as f32 * 2.399_963;
         let radius = 40.0 + (i as f32 * 3.7) % 170.0;
@@ -348,39 +517,13 @@ pub fn spawn_lohgad(
     }
 }
 
-/// A run of wall between two points at a given height.
-fn wall_run(
-    commands: &mut Commands,
-    mesh: &Handle<Mesh>,
-    material: &Handle<StandardMaterial>,
-    a: Vec2,
-    b: Vec2,
-    height: f32,
-    wall_height: f32,
-    thickness: f32,
-) {
-    let length = a.distance(b);
-    if length < 1.0 {
-        return;
-    }
-    let middle = (a + b) * 0.5;
-    let yaw = (b.x - a.x).atan2(b.y - a.y);
-    commands.spawn((
-        Mesh3d(mesh.clone()),
-        MeshMaterial3d(material.clone()),
-        Transform::from_xyz(middle.x, height + wall_height * 0.5, middle.y)
-            .with_rotation(Quat::from_rotation_y(yaw))
-            .with_scale(Vec3::new(thickness, wall_height, length)),
-    ));
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn plateau_is_flat_and_high() {
-        for (x, z) in [(20.0, 40.0), (60.0, 50.0), (0.0, 60.0)] {
+        for (x, z) in [(20.0, 20.0), (60.0, 30.0), (0.0, 30.0)] {
             assert!(
                 (height_at(x, z) - PLATEAU_HEIGHT).abs() < 0.5,
                 "the plateau is not flat at ({x}, {z})"
@@ -398,9 +541,8 @@ mod tests {
 
     #[test]
     fn the_cliff_falls_away() {
-        // walk east from the plateau's east corner: the ground must drop
-        let inside = height_at(100.0, 45.0);
-        let outside = height_at(160.0, 45.0);
+        let inside = height_at(100.0, 25.0);
+        let outside = height_at(165.0, 25.0);
         assert!(
             inside - outside > 50.0,
             "no cliff: inside {inside} m, outside {outside} m"
@@ -409,12 +551,11 @@ mod tests {
 
     #[test]
     fn the_spur_is_a_narrow_ridge() {
-        // on the spur centre line it is high; 40 m off it, it is valley
-        let (mx, mz) = ((NORTH_WEST.x + SPUR_TIP.x) * 0.5, (NORTH_WEST.y + SPUR_TIP.y) * 0.5);
-        assert!(height_at(mx, mz) > SPUR_HEIGHT - 1.0, "the spur centre is low");
+        let mid = (SPUR[1] + SPUR[2]) * 0.5;
+        assert!(height_at(mid.x, mid.y) > SPUR_HEIGHT - 1.0, "the spur centre is low");
         assert!(
-            height_at(mx + 40.0, mz) < 10.0,
-            "the spur is not narrow: 40 m off it the ground is still high"
+            height_at(mid.x, mid.y + 45.0) < 10.0,
+            "the spur is not narrow: 45 m off it the ground is still high"
         );
     }
 
@@ -436,5 +577,12 @@ mod tests {
         for index in indices.iter() {
             assert!(index < count, "index {index} is out of range");
         }
+    }
+
+    #[test]
+    fn the_plateau_cap_fits_the_plateau() {
+        let mesh = plateau_cap();
+        assert_eq!(mesh.count_vertices(), PLATEAU.len());
+        assert_eq!(mesh.indices().unwrap().len(), (PLATEAU.len() - 2) * 3);
     }
 }
