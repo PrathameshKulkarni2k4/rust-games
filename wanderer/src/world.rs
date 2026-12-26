@@ -1218,6 +1218,7 @@ pub fn setup(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut images: ResMut<Assets<Image>>,
+    assets: Res<AssetServer>,
     session: Res<Session>,
 ) {
     // One unit cube, scaled per entity. Cheaper than a mesh per building.
@@ -1424,7 +1425,7 @@ pub fn setup(
         walls,
     };
 
-    crate::lohgad::spawn_lohagad(&mut commands, &mut meshes, &mut materials, &mut images, &art);
+    crate::lohgad::spawn_lohagad(&mut commands, &mut meshes, &mut materials, &mut images, &assets, &art);
     spawn_shards(&mut commands, &art, &session.shards);
     crate::effects::spawn_skid_pool(&mut commands, &art);
 

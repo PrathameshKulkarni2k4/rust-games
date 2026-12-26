@@ -354,7 +354,8 @@ fn spawn_stairs(
 /// not as a plank.
 fn wall_run(
     commands: &mut Commands,
-    mesh: &Handle<Mesh>,
+    meshes: &mut Assets<Mesh>,
+    cube: &Handle<Mesh>,
     material: &Handle<StandardMaterial>,
     a: Vec2,
     b: Vec2,
@@ -366,6 +367,10 @@ fn wall_run(
     if length < 1.0 {
         return;
     }
+    // a tiled mesh, so the masonry repeats every 2.5 m instead of stretching one
+    // copy down the whole wall
+    let repeats = (length / 2.5).round().clamp(1.0, 24.0) as u32;
+    let mesh = meshes.add(crate::textures::tiled_box(1, 2, repeats));
     let middle = (a + b) * 0.5;
     let yaw = (b.x - a.x).atan2(b.y - a.y);
     let direction = (b - a) / length;
@@ -393,7 +398,7 @@ fn wall_run(
         let along = (i as f32 + 0.5) * (length / count as f32);
         let at = a + direction * along;
         commands.spawn((
-            Mesh3d(mesh.clone()),
+            Mesh3d(cube.clone()),
             MeshMaterial3d(material.clone()),
             Transform::from_xyz(at.x, height + wall_height + 0.35, at.y)
                 .with_rotation(Quat::from_rotation_y(yaw))
@@ -481,29 +486,38 @@ pub fn spawn_lohagad(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
-    images: &mut Assets<Image>,
+    _images: &mut Assets<Image>,
+    assets: &AssetServer,
     art: &Art,
 ) {
-    let rock_texture = images.add(crate::textures::rock());
-    let grass_texture = images.add(crate::textures::grass());
-
+    // Real CC0 PBR sets from Poly Haven and ambientCG, mirrored on GitHub by
+    // zuujis-cc0. Each set is a colour map, a normal map and an ARM map
+    // (R = ambient occlusion, G = roughness, B = metal), which is exactly the
+    // layout Bevy's StandardMaterial wants.
     let rock = materials.add(StandardMaterial {
-        base_color: Color::WHITE,
-        base_color_texture: Some(rock_texture),
-        perceptual_roughness: 0.95,
+        base_color_texture: Some(assets.load("textures/rocky_terrain_diff_1k.jpg")),
+        normal_map_texture: Some(assets.load("textures/rocky_terrain_nor_gl_1k.jpg")),
+        metallic_roughness_texture: Some(assets.load("textures/rocky_terrain_arm_1k.jpg")),
+        occlusion_texture: Some(assets.load("textures/rocky_terrain_arm_1k.jpg")),
+        perceptual_roughness: 1.0,
         ..default()
     });
     let grass = materials.add(StandardMaterial {
-        base_color: Color::WHITE,
-        base_color_texture: Some(grass_texture),
+        base_color_texture: Some(assets.load("textures/Grass001_1K-JPG_Color.jpg")),
+        normal_map_texture: Some(assets.load("textures/Grass001_1K-JPG_NormalGL.jpg")),
+        // ambientCG ships roughness and AO separately and both grayscale, so the
+        // roughness map goes nowhere near metallic_roughness_texture: a grayscale
+        // image there would read its blue channel as metal.
+        occlusion_texture: Some(assets.load("textures/Grass001_1K-JPG_AmbientOcclusion.jpg")),
         perceptual_roughness: 0.95,
         ..default()
     });
-    let stone_texture = images.add(crate::textures::stone_blocks());
     let stone = materials.add(StandardMaterial {
-        base_color: Color::WHITE,
-        base_color_texture: Some(stone_texture),
-        perceptual_roughness: 0.9,
+        base_color_texture: Some(assets.load("textures/stone_block_wall_diff_1k.jpg")),
+        normal_map_texture: Some(assets.load("textures/stone_block_wall_nor_gl_1k.jpg")),
+        metallic_roughness_texture: Some(assets.load("textures/stone_block_wall_arm_1k.jpg")),
+        occlusion_texture: Some(assets.load("textures/stone_block_wall_arm_1k.jpg")),
+        perceptual_roughness: 1.0,
         ..default()
     });
     let dark = materials.add(StandardMaterial {
@@ -535,6 +549,7 @@ pub fn spawn_lohagad(
     for i in 0..n {
         wall_run(
             commands,
+            meshes,
             &cube,
             &stone,
             PLATEAU[i],
@@ -556,6 +571,7 @@ pub fn spawn_lohagad(
             let taper_b = 10.0 - 8.0 * ((i + 1) as f32 / (SPUR.len() - 1) as f32);
             wall_run(
                 commands,
+                meshes,
                 &cube,
                 &stone,
                 a + normal * taper_a * hand,
@@ -596,7 +612,7 @@ pub fn spawn_lohagad(
         (Vec2::new(62.0, 44.0), Vec2::new(78.0, 30.0)),
         (Vec2::new(-20.0, 10.0), Vec2::new(-4.0, -2.0)),
     ] {
-        wall_run(commands, &cube, &stone, a, b, PLATEAU_HEIGHT, 1.6, 1.0);
+        wall_run(commands, meshes, &cube, &stone, a, b, PLATEAU_HEIGHT, 1.6, 1.0);
     }
     // a tomb: a low box with a dome
     commands.spawn((
