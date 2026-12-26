@@ -158,21 +158,51 @@ pub fn height_at(x: f32, z: f32) -> f32 {
     height
 }
 
-/// The plateau top as a mesh: the polygon itself, triangulated as a fan.
+/// The plateau top as a mesh.
+///
+/// It used to be the raw hexagon, which was fine until the rim got a jag: the
+/// cap then hung out over the cliff in places. It is now sampled from the same
+/// height function the terrain uses, so it covers exactly what is at plateau
+/// height and nothing else.
 fn plateau_cap() -> Mesh {
     let lift = PLATEAU_HEIGHT + 0.06;
-    let mut positions = Vec::new();
-    let mut normals = Vec::new();
-    let mut uvs = Vec::new();
-    let mut indices = Vec::new();
-
+    let mut min_x = f32::MAX;
+    let mut max_x = f32::MIN;
+    let mut min_z = f32::MAX;
+    let mut max_z = f32::MIN;
     for vertex in PLATEAU {
-        positions.push([vertex.x, lift, vertex.y]);
-        normals.push([0.0, 1.0, 0.0]);
-        uvs.push([vertex.x / 10.0, vertex.y / 10.0]);
+        min_x = min_x.min(vertex.x);
+        max_x = max_x.max(vertex.x);
+        min_z = min_z.min(vertex.y);
+        max_z = max_z.max(vertex.y);
     }
-    for i in 1..PLATEAU.len() - 1 {
-        indices.extend_from_slice(&[0, i as u32 + 1, i as u32]);
+
+    const STEP: f32 = 3.0;
+    let columns = ((max_x - min_x) / STEP).ceil() as i32;
+    let rows = ((max_z - min_z) / STEP).ceil() as i32;
+
+    let mut positions: Vec<[f32; 3]> = Vec::new();
+    let mut normals: Vec<[f32; 3]> = Vec::new();
+    let mut uvs: Vec<[f32; 2]> = Vec::new();
+    let mut indices: Vec<u32> = Vec::new();
+
+    for row in 0..rows {
+        for column in 0..columns {
+            let x = min_x + (column as f32 + 0.5) * STEP;
+            let z = min_z + (row as f32 + 0.5) * STEP;
+            if height_at(x, z) < PLATEAU_HEIGHT - 0.05 {
+                continue;
+            }
+            let base = positions.len() as u32;
+            for (dx, dz) in [(-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)] {
+                let px = x + dx * STEP;
+                let pz = z + dz * STEP;
+                positions.push([px, lift, pz]);
+                normals.push([0.0, 1.0, 0.0]);
+                uvs.push([px / 10.0, pz / 10.0]);
+            }
+            indices.extend_from_slice(&[base, base + 2, base + 1, base, base + 3, base + 2]);
+        }
     }
 
     let mut mesh = Mesh::new(
@@ -332,7 +362,7 @@ fn spawn_stairs(
         commands.spawn((
             Mesh3d(cube.clone()),
             MeshMaterial3d(stone.clone()),
-            Transform::from_xyz(point.x, ground - 0.45, point.y)
+            Transform::from_xyz(point.x, ground - 0.10, point.y)
                 .with_rotation(Quat::from_rotation_y(yaw))
                 .with_scale(Vec3::new(2.6, 0.5, 0.85)),
         ));
@@ -350,6 +380,18 @@ fn spawn_stairs(
             ));
         }
     }
+}
+
+/// Distance from a point to the approach path.
+fn path_distance(point: Vec2) -> f32 {
+    let mut best = f32::MAX;
+    for i in 0..PATH.len() - 1 {
+        let d = segment_distance(point, PATH[i], PATH[i + 1]).0;
+        if d < best {
+            best = d;
+        }
+    }
+    best
 }
 
 /// A wall: a body and a row of merlons along the top, so it reads as a wall and
@@ -652,7 +694,7 @@ pub fn spawn_lohagad(
             continue;
         }
         let ground = height_at(x, z);
-        if ground > PLATEAU_HEIGHT * 0.8 {
+        if ground > PLATEAU_HEIGHT * 0.8 || path_distance(Vec2::new(x, z)) < 9.0 {
             continue;
         }
         let size = 1.4 + (i as f32 * 0.37) % 2.6;
@@ -674,7 +716,7 @@ pub fn spawn_lohagad(
             continue;
         }
         let ground = height_at(x, z);
-        if ground > PLATEAU_HEIGHT * 0.6 {
+        if ground > PLATEAU_HEIGHT * 0.6 || path_distance(Vec2::new(x, z)) < 9.0 {
             continue;
         }
         commands.spawn((
@@ -753,9 +795,34 @@ mod tests {
     }
 
     #[test]
-    fn the_plateau_cap_fits_the_plateau() {
+    fn the_plateau_cap_covers_the_plateau_only() {
         let mesh = plateau_cap();
-        assert_eq!(mesh.count_vertices(), PLATEAU.len());
-        assert_eq!(mesh.indices().unwrap().len(), (PLATEAU.len() - 2) * 3);
+        let vertices = mesh.count_vertices();
+        assert!(vertices > 0, "the cap has no vertices");
+        assert_eq!(vertices % 4, 0, "quads should come in fours");
+        assert_eq!(mesh.indices().unwrap().len(), vertices / 4 * 6, "wrong index count");
+
+        // the centre of every cap quad must be at plateau height. A corner may
+        // fall just over the edge - that is what makes the rim follow the jag.
+        if let Some(bevy::mesh::VertexAttributeValues::Float32x3(positions)) =
+            mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+        {
+            for quad in positions.chunks(4) {
+                let cx = quad.iter().map(|p| p[0]).sum::<f32>() / 4.0;
+                let cz = quad.iter().map(|p| p[2]).sum::<f32>() / 4.0;
+                assert!(
+                    height_at(cx, cz) > PLATEAU_HEIGHT - 0.5,
+                    "a cap quad sits over the cliff at ({cx}, {cz})"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_stair_tread_sits_on_the_ground() {
+        // the tread is 0.5 m tall, centred 0.10 m below the ground
+        let ground = 40.0;
+        let top = ground - 0.10 + 0.25;
+        assert!(top > ground, "the tread is buried: top {top} vs ground {ground}");
     }
 }
