@@ -16,7 +16,7 @@ from matplotlib.patches import Circle, Polygon as MplPolygon
 
 PLATEAU_HEIGHT = 88.0
 SPUR_HEIGHT = 70.0
-CLIFF = 16.0
+CLIFF = 9.0
 
 PLATEAU = np.array([[-70,-30],[20,-55],[115,5],[120,45],[40,105],[-30,70]], float)
 SPUR = np.array([[-70,-30],[-140,-50],[-190,-80],[-215,-95]], float)

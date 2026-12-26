@@ -16,7 +16,7 @@ use crate::world::Art;
 
 pub const PLATEAU_HEIGHT: f32 = 88.0;
 pub const SPUR_HEIGHT: f32 = 70.0;
-const CLIFF: f32 = 16.0;
+const CLIFF: f32 = 9.0;
 
 /// The plateau outline: an irregular hexagon, longer than it is wide, the way
 /// the real table top runs.
@@ -494,11 +494,13 @@ pub fn spawn_lohagad(
     // zuujis-cc0. Each set is a colour map, a normal map and an ARM map
     // (R = ambient occlusion, G = roughness, B = metal), which is exactly the
     // layout Bevy's StandardMaterial wants.
+    // dark basalt for the cliffs and the slopes - the mossy ground map read as
+    // an olive hill rather than rock
     let rock = materials.add(StandardMaterial {
-        base_color_texture: Some(assets.load("textures/rocky_terrain_diff_1k.jpg")),
-        normal_map_texture: Some(assets.load("textures/rocky_terrain_nor_gl_1k.jpg")),
-        metallic_roughness_texture: Some(assets.load("textures/rocky_terrain_arm_1k.jpg")),
-        occlusion_texture: Some(assets.load("textures/rocky_terrain_arm_1k.jpg")),
+        base_color_texture: Some(assets.load("textures/seaside_rock_diff_1k.jpg")),
+        normal_map_texture: Some(assets.load("textures/seaside_rock_nor_gl_1k.jpg")),
+        metallic_roughness_texture: Some(assets.load("textures/seaside_rock_arm_1k.jpg")),
+        occlusion_texture: Some(assets.load("textures/seaside_rock_arm_1k.jpg")),
         perceptual_roughness: 1.0,
         ..default()
     });
