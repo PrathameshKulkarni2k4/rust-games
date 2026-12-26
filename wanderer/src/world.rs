@@ -1555,9 +1555,7 @@ pub fn setup(
         // volumetric light: the air itself scatters, so the sun and the street
         // lamps get haloes and the distance fills with haze
         VolumetricFog {
-            ambient_intensity: 0.35,
-            density_factor: 0.06,
-            scattering: 0.35,
+            ambient_color: Color::srgb(0.55, 0.60, 0.70),
             ..default()
         },
         // 60 degrees vertical is about 90 horizontal on a 16:9 window: the wider,
