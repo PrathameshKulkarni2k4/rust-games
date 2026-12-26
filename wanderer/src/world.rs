@@ -7,7 +7,7 @@
 use bevy::color::LinearRgba;
 use bevy::core_pipeline::tonemapping::Tonemapping;
 use bevy::post_process::bloom::Bloom;
-use bevy::light::CascadeShadowConfigBuilder;
+use bevy::light::{CascadeShadowConfigBuilder, NotShadowCaster};
 use bevy::prelude::*;
 
 use crate::camera::ThirdPersonCamera;
@@ -188,12 +188,14 @@ fn spawn_street_furniture(
                 Mesh3d(pole_mesh.clone()),
                 MeshMaterial3d(art.lamp_metal.clone()),
                 Transform::from_xyz(at.x, 2.0, at.y).with_scale(Vec3::new(0.16, 4.0, 0.16)),
+                NotShadowCaster,
                 CityEntity,
             ));
             commands.spawn((
                 Mesh3d(head_mesh.clone()),
                 MeshMaterial3d(art.lamp_glass.clone()),
                 Transform::from_xyz(at.x, 4.15, at.y).with_scale(Vec3::new(0.34, 0.3, 0.34)),
+                NotShadowCaster,
                 CityEntity,
             ));
 
@@ -202,8 +204,8 @@ fn spawn_street_furniture(
                 lit += 1;
                 commands.spawn((
                     PointLight {
-                        intensity: 900_000.0,
-                        range: 30.0,
+                        intensity: 1_100_000.0,
+                        range: 24.0,
                         ..default()
                     },
                     Transform::from_xyz(at.x, 3.8, at.y),
@@ -707,11 +709,13 @@ fn spawn_budhwar(
             Transform::from_xyz(mid.x, 0.04, mid.y)
                 .with_rotation(Quat::from_rotation_y(yaw))
                 .with_scale(Vec3::new(width, 0.08, length + 0.4)),
+            NotShadowCaster,
             CityEntity,
         ));
 
-        // kerbs on anything wider than a galli
-        if kind >= 1 {
+        // kerbs only on the arterials: 202 of them, not 1628. A kerb casts no
+        // shadow worth the draw call.
+        if kind >= 2 {
             for hand in [-1.0f32, 1.0] {
                 let at = mid + normal * hand * (width * 0.5 + 0.45);
                 commands.spawn((
@@ -720,6 +724,7 @@ fn spawn_budhwar(
                     Transform::from_xyz(at.x, 0.1, at.y)
                         .with_rotation(Quat::from_rotation_y(yaw))
                         .with_scale(Vec3::new(0.9, 0.2, length + 0.4)),
+                    NotShadowCaster,
                     CityEntity,
                 ));
             }
@@ -770,6 +775,7 @@ fn spawn_budhwar(
                 Transform::from_xyz(x, 0.22, z)
                     .with_rotation(turn)
                     .with_scale(Vec3::new(width + 0.45, 0.45, depth + 0.45)),
+                NotShadowCaster,
                 CityEntity,
             ));
         }
@@ -785,6 +791,7 @@ fn spawn_budhwar(
                     Transform::from_xyz(x, top + 0.8, z)
                         .with_rotation(turn)
                         .with_scale(Vec3::new(width * 0.28, 1.6, depth * 0.28)),
+                    NotShadowCaster,
                     CityEntity,
                 ));
             } else {
@@ -794,6 +801,7 @@ fn spawn_budhwar(
                     Transform::from_xyz(x, top + 0.3, z)
                         .with_rotation(turn)
                         .with_scale(Vec3::new(width + 0.35, 0.6, depth + 0.35)),
+                    NotShadowCaster,
                     CityEntity,
                 ));
             }
@@ -1188,8 +1196,11 @@ pub fn setup(
         },
         // Tight cascades: crisp where it matters, cheap everywhere else.
         CascadeShadowConfigBuilder {
-            first_cascade_far_bound: 40.0,
-            maximum_distance: 160.0,
+            // two cascades instead of four: the shadow pass draws the scene once
+            // per cascade, and this scene is six thousand entities
+            num_cascades: 2,
+            first_cascade_far_bound: 45.0,
+            maximum_distance: 110.0,
             ..default()
         }
         .build(),

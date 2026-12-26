@@ -99,7 +99,7 @@ pub const ROAD_LINES: [f32; 16] = [
 pub const BLOCKS_PER_DISTRICT: i32 = 5;
 /// Hard cap on street lamps that actually cast light. The world is 15x15 blocks
 /// now; one light per lamp would be hundreds.
-pub const MAX_LAMP_LIGHTS: i32 = 40;
+pub const MAX_LAMP_LIGHTS: i32 = 14;
 
 // ---- the mission
 pub const MISSION_TIME: f32 = 150.0;
