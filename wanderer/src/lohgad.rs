@@ -8,6 +8,7 @@
 //! and the shards all agree about where the ground is.
 
 use bevy::asset::RenderAssetUsages;
+use bevy::image::{ImageAddressMode, ImageLoaderSettings, ImageSampler, ImageSamplerDescriptor};
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 
@@ -526,6 +527,25 @@ fn spawn_gate(
     ));
 }
 
+/// Load a texture that repeats.
+///
+/// Bevy's default image sampler is ClampToEdge, and the terrain's UVs run to 23 -
+/// so every sample clamped to the edge pixel and the whole hillside came out one
+/// flat beige. A tiling texture needs an explicit Repeat sampler.
+fn repeating(assets: &AssetServer, path: &'static str) -> Handle<Image> {
+    assets
+        .load_builder()
+        .with_settings::<ImageLoaderSettings>(|settings| {
+            settings.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
+                address_mode_u: ImageAddressMode::Repeat,
+                address_mode_v: ImageAddressMode::Repeat,
+                address_mode_w: ImageAddressMode::Repeat,
+                ..default()
+            });
+        })
+        .load(path)
+}
+
 /// Builds the whole fort.
 pub fn spawn_lohagad(
     commands: &mut Commands,
@@ -542,28 +562,28 @@ pub fn spawn_lohagad(
     // dark basalt for the cliffs and the slopes - the mossy ground map read as
     // an olive hill rather than rock
     let rock = materials.add(StandardMaterial {
-        base_color_texture: Some(assets.load("textures/seaside_rock_diff_1k.jpg")),
-        normal_map_texture: Some(assets.load("textures/seaside_rock_nor_gl_1k.jpg")),
-        metallic_roughness_texture: Some(assets.load("textures/seaside_rock_arm_1k.jpg")),
-        occlusion_texture: Some(assets.load("textures/seaside_rock_arm_1k.jpg")),
+        base_color_texture: Some(repeating(assets, "textures/seaside_rock_diff_1k.jpg")),
+        normal_map_texture: Some(repeating(assets, "textures/seaside_rock_nor_gl_1k.jpg")),
+        metallic_roughness_texture: Some(repeating(assets, "textures/seaside_rock_arm_1k.jpg")),
+        occlusion_texture: Some(repeating(assets, "textures/seaside_rock_arm_1k.jpg")),
         perceptual_roughness: 1.0,
         ..default()
     });
     let grass = materials.add(StandardMaterial {
-        base_color_texture: Some(assets.load("textures/Grass001_1K-JPG_Color.jpg")),
-        normal_map_texture: Some(assets.load("textures/Grass001_1K-JPG_NormalGL.jpg")),
+        base_color_texture: Some(repeating(assets, "textures/Grass001_1K-JPG_Color.jpg")),
+        normal_map_texture: Some(repeating(assets, "textures/Grass001_1K-JPG_NormalGL.jpg")),
         // ambientCG ships roughness and AO separately and both grayscale, so the
         // roughness map goes nowhere near metallic_roughness_texture: a grayscale
         // image there would read its blue channel as metal.
-        occlusion_texture: Some(assets.load("textures/Grass001_1K-JPG_AmbientOcclusion.jpg")),
+        occlusion_texture: Some(repeating(assets, "textures/Grass001_1K-JPG_AmbientOcclusion.jpg")),
         perceptual_roughness: 0.95,
         ..default()
     });
     let stone = materials.add(StandardMaterial {
-        base_color_texture: Some(assets.load("textures/stone_block_wall_diff_1k.jpg")),
-        normal_map_texture: Some(assets.load("textures/stone_block_wall_nor_gl_1k.jpg")),
-        metallic_roughness_texture: Some(assets.load("textures/stone_block_wall_arm_1k.jpg")),
-        occlusion_texture: Some(assets.load("textures/stone_block_wall_arm_1k.jpg")),
+        base_color_texture: Some(repeating(assets, "textures/stone_block_wall_diff_1k.jpg")),
+        normal_map_texture: Some(repeating(assets, "textures/stone_block_wall_nor_gl_1k.jpg")),
+        metallic_roughness_texture: Some(repeating(assets, "textures/stone_block_wall_arm_1k.jpg")),
+        occlusion_texture: Some(repeating(assets, "textures/stone_block_wall_arm_1k.jpg")),
         perceptual_roughness: 1.0,
         ..default()
     });
