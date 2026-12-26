@@ -375,9 +375,9 @@ fn spawn_stairs(
             commands.spawn((
                 Mesh3d(cube.clone()),
                 MeshMaterial3d(stone.clone()),
-                Transform::from_xyz(side.x, ground + 0.35, side.y)
+                Transform::from_xyz(side.x, ground + 0.22, side.y)
                     .with_rotation(Quat::from_rotation_y(yaw))
-                    .with_scale(Vec3::new(0.3, 0.7, 0.85)),
+                    .with_scale(Vec3::new(0.3, 0.55, 1.05)),
             ));
         }
     }
