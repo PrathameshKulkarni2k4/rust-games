@@ -313,6 +313,41 @@ pub fn grass() -> Image {
     image_from(pixels)
 }
 
+
+/// Masonry: irregular stone blocks with dark mortar joints, the way a fort wall
+/// is actually built. Courses are offset and the blocks vary in size.
+pub fn stone_blocks() -> Image {
+    const ROWS: u32 = 10;
+    let mut pixels = Vec::with_capacity((SIZE * SIZE * 4) as usize);
+    for y in 0..SIZE {
+        for x in 0..SIZE {
+            let row = y * ROWS / SIZE;
+            let offset = if row % 2 == 0 { 0 } else { SIZE / 14 };
+            let block_width = SIZE / 5;
+            let column = ((x + offset) % SIZE) / block_width;
+
+            let in_row = y % (SIZE / ROWS);
+            let in_column = (x + offset) % block_width;
+            let mortar = in_row < 3 || in_column < 3;
+
+            let tone = if mortar {
+                0.16
+            } else {
+                let block = hash(column, row, 41);
+                0.34 + block * 0.22 + noise(x as f32 / 30.0, y as f32 / 30.0, 42) * 0.10
+            };
+            let tone = tone.clamp(0.0, 1.0);
+            pixels.extend_from_slice(&[
+                (tone * 1.02 * 255.0) as u8,
+                (tone * 0.99 * 255.0) as u8,
+                (tone * 0.92 * 255.0) as u8,
+                255,
+            ]);
+        }
+    }
+    image_from(pixels)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

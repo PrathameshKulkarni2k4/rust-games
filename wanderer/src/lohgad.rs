@@ -254,6 +254,88 @@ fn gate_positions() -> [(Vec2, f32, &'static str); 4] {
     ]
 }
 
+/// A point on the approach path, `t` from 0 at the foot to 1 at the plateau.
+fn path_point(t: f32) -> Vec2 {
+    let spans = (PATH.len() - 1) as f32;
+    let scaled = (t.clamp(0.0, 1.0)) * spans;
+    let span = (scaled.floor() as usize).min(PATH.len() - 2);
+    PATH[span].lerp(PATH[span + 1], scaled - span as f32)
+}
+
+/// A buruj: a round bastion with a ring of merlons, standing on the wall line.
+fn spawn_bastion(
+    commands: &mut Commands,
+    tower_mesh: &Handle<Mesh>,
+    cube: &Handle<Mesh>,
+    stone: &Handle<StandardMaterial>,
+    at: Vec2,
+    ground: f32,
+    radius: f32,
+    height: f32,
+) {
+    let scale = radius / 2.2;
+    commands.spawn((
+        Mesh3d(tower_mesh.clone()),
+        MeshMaterial3d(stone.clone()),
+        Transform::from_xyz(at.x, ground + height * 0.5, at.y)
+            .with_scale(Vec3::new(scale, height / 9.0, scale)),
+    ));
+
+    // merlons around the rim
+    for i in 0..8 {
+        let angle = i as f32 / 8.0 * std::f32::consts::TAU;
+        let mx = at.x + angle.cos() * (radius - 0.35);
+        let mz = at.y + angle.sin() * (radius - 0.35);
+        commands.spawn((
+            Mesh3d(cube.clone()),
+            MeshMaterial3d(stone.clone()),
+            Transform::from_xyz(mx, ground + height + 0.35, mz)
+                .with_rotation(Quat::from_rotation_y(-angle))
+                .with_scale(Vec3::new(0.8, 0.7, 1.0)),
+        ));
+    }
+}
+
+/// The stairway up the approach: a tread every 1.3 m, so the way up reads as
+/// steps cut into the rock instead of a ramp.
+fn spawn_stairs(
+    commands: &mut Commands,
+    cube: &Handle<Mesh>,
+    stone: &Handle<StandardMaterial>,
+) {
+    const STEPS: usize = 96;
+    for i in 0..STEPS {
+        let t = i as f32 / (STEPS - 1) as f32;
+        let point = path_point(t);
+        let next = path_point((t + 0.004).min(1.0));
+        let direction = (next - point).normalize_or_zero();
+        let yaw = (next.x - point.x).atan2(next.y - point.y);
+        let ground = height_at(point.x, point.y);
+
+        // a solid block: its top is the tread, its body is buried in the slope
+        commands.spawn((
+            Mesh3d(cube.clone()),
+            MeshMaterial3d(stone.clone()),
+            Transform::from_xyz(point.x, ground - 0.45, point.y)
+                .with_rotation(Quat::from_rotation_y(yaw))
+                .with_scale(Vec3::new(5.4, 1.1, 1.35)),
+        ));
+
+        // low side walls, so the stair has edges
+        let normal = Vec2::new(-direction.y, direction.x);
+        for hand in [-1.0f32, 1.0] {
+            let side = point + normal * hand * 2.9;
+            commands.spawn((
+                Mesh3d(cube.clone()),
+                MeshMaterial3d(stone.clone()),
+                Transform::from_xyz(side.x, ground + 0.5, side.y)
+                    .with_rotation(Quat::from_rotation_y(yaw))
+                    .with_scale(Vec3::new(0.5, 1.0, 1.4)),
+            ));
+        }
+    }
+}
+
 /// A wall: a body and a row of merlons along the top, so it reads as a wall and
 /// not as a plank.
 fn wall_run(
@@ -359,8 +441,10 @@ pub fn spawn_lohagad(
         perceptual_roughness: 0.95,
         ..default()
     });
+    let stone_texture = images.add(crate::textures::stone_blocks());
     let stone = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.46, 0.44, 0.40),
+        base_color: Color::WHITE,
+        base_color_texture: Some(stone_texture),
         perceptual_roughness: 0.9,
         ..default()
     });
@@ -398,8 +482,8 @@ pub fn spawn_lohagad(
             PLATEAU[i],
             PLATEAU[(i + 1) % n],
             PLATEAU_HEIGHT,
-            4.0,
-            1.3,
+            5.0,
+            2.0,
         );
     }
 
@@ -419,19 +503,25 @@ pub fn spawn_lohagad(
                 a + normal * taper_a * hand,
                 b + normal * taper_b * hand,
                 SPUR_HEIGHT,
-                3.0,
-                0.9,
+                3.5,
+                1.6,
             );
         }
     }
 
-    // ---- the round bastion at the spur tip
-    commands.spawn((
-        Mesh3d(tower.clone()),
-        MeshMaterial3d(stone.clone()),
-        Transform::from_xyz(SPUR[3].x, SPUR_HEIGHT + 4.5, SPUR[3].y)
-            .with_scale(Vec3::new(1.8, 1.0, 1.8)),
-    ));
+    // ---- buruj: a round bastion at every corner of the plateau, and along the
+    // spur, so the wall line is broken by towers the way a hill fort's is
+    for corner in PLATEAU {
+        spawn_bastion(commands, &tower, &cube, &stone, corner, PLATEAU_HEIGHT, 4.6, 8.0);
+    }
+    for mid in [SPUR[1], SPUR[2]] {
+        spawn_bastion(commands, &tower, &cube, &stone, mid, SPUR_HEIGHT, 3.2, 6.0);
+    }
+    // the round bastion at the spur tip
+    spawn_bastion(commands, &tower, &cube, &stone, SPUR[3], SPUR_HEIGHT, 5.0, 9.0);
+
+    // ---- the stairway up the approach
+    spawn_stairs(commands, &cube, &stone);
 
     // ---- the four gates
     for (spot, height, _name) in gate_positions() {
