@@ -40,6 +40,10 @@ pub struct Shard {
 #[derive(Resource)]
 pub struct Art {
     pub cube: Handle<Mesh>,
+    /// Building meshes whose UVs repeat per face, keyed by (across, up, deep).
+    pub tiled: std::collections::HashMap<(u32, u32, u32), Handle<Mesh>>,
+    /// The ground: one big quad with the asphalt repeating across it.
+    pub ground: Handle<Mesh>,
     pub cop: Handle<StandardMaterial>,
     pub shard_mesh: Handle<Mesh>,
     pub shard_material: Handle<StandardMaterial>,
@@ -804,9 +808,17 @@ fn spawn_budhwar(
         };
         let turn = Quat::from_rotation_y(-rotation);
 
-        // body
+        // body: a tiled mesh, so the texture repeats at about 3 m per tile
+        // instead of stretching one copy across the whole wall
+        let key = (
+            ((width / 3.0).round() as u32).clamp(1, 8),
+            ((height / 3.0).round() as u32).clamp(1, 12),
+            ((depth / 3.0).round() as u32).clamp(1, 8),
+        );
+        let body_mesh = art.tiled.get(&key).cloned().unwrap_or_else(|| art.cube.clone());
+
         commands.spawn((
-            Mesh3d(art.cube.clone()),
+            Mesh3d(body_mesh),
             MeshMaterial3d(material),
             Transform::from_xyz(x, height * 0.5, z)
                 .with_rotation(turn)
@@ -1070,7 +1082,7 @@ pub fn spawn_city(commands: &mut Commands, art: &Art, seed: u64) -> Vec<(f32, f3
     let mut buildings: Vec<(f32, f32, f32, f32)> = Vec::new();
 
     commands.spawn((
-        Mesh3d(art.cube.clone()),
+        Mesh3d(art.ground.clone()),
         MeshMaterial3d(art.asphalt.clone()),
         Transform::from_xyz(0.0, -0.25, 0.0).with_scale(Vec3::new(GROUND_SIZE, 0.5, GROUND_SIZE)),
         CityEntity,
@@ -1118,13 +1130,40 @@ pub fn setup(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
+    mut images: ResMut<Assets<Image>>,
     session: Res<Session>,
 ) {
     // One unit cube, scaled per entity. Cheaper than a mesh per building.
     let cube = meshes.add(Cuboid::new(1.0, 1.0, 1.0));
 
+    // Procedural textures: no asset files, generated at startup.
+    let plaster_texture = images.add(crate::textures::plaster());
+    let brick_texture = images.add(crate::textures::brick());
+    let asphalt_texture = images.add(crate::textures::asphalt());
+
+    // Tiled meshes for the buildings. The repeats are quantised to whole numbers
+    // so a few dozen meshes are shared across all 1772 buildings - one mesh each
+    // would break batching and cost more than the texture gains.
+    const TILE: f32 = 3.0;
+    let ground = meshes.add(crate::textures::tiled_box(64, 1, 64));
+    let mut tiled: std::collections::HashMap<(u32, u32, u32), Handle<Mesh>> =
+        std::collections::HashMap::new();
+    for &(_, _, width, depth, height, _) in crate::budhwar_buildings::BUDHWAR_BUILDINGS.iter() {
+        let key = (
+            ((width / TILE).round() as u32).clamp(1, 8),
+            ((height / TILE).round() as u32).clamp(1, 12),
+            ((depth / TILE).round() as u32).clamp(1, 8),
+        );
+        if !tiled.contains_key(&key) {
+            let mesh = meshes.add(crate::textures::tiled_box(key.0, key.1, key.2));
+            tiled.insert(key, mesh);
+        }
+    }
+
     let art = Art {
         cube: cube.clone(),
+        tiled,
+        ground,
         cop: materials.add(StandardMaterial {
             base_color: Color::srgb(0.09, 0.09, 0.12),
             metallic: 0.3,
@@ -1139,7 +1178,9 @@ pub fn setup(
             ..default()
         }),
         asphalt: materials.add(StandardMaterial {
-            base_color: Color::srgb(0.16, 0.16, 0.18),
+            base_color: Color::WHITE,
+            base_color_texture: Some(asphalt_texture.clone()),
+            perceptual_roughness: 0.95,
             ..default()
         }),
         pavement: materials.add(StandardMaterial {
@@ -1151,7 +1192,9 @@ pub fn setup(
             ..default()
         }),
         brick: materials.add(StandardMaterial {
-            base_color: Color::srgb(0.48, 0.32, 0.26),
+            base_color: Color::WHITE,
+            base_color_texture: Some(brick_texture.clone()),
+            perceptual_roughness: 0.92,
             ..default()
         }),
         glass: materials.add(StandardMaterial {
@@ -1161,8 +1204,9 @@ pub fn setup(
             ..default()
         }),
         stone: materials.add(StandardMaterial {
-            base_color: Color::srgb(0.38, 0.40, 0.44),
-            perceptual_roughness: 0.85,
+            base_color: Color::srgb(0.62, 0.62, 0.66),
+            base_color_texture: Some(plaster_texture.clone()),
+            perceptual_roughness: 0.9,
             ..default()
         }),
         awning: materials.add(StandardMaterial {

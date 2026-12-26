@@ -53,6 +53,7 @@ mod save;
 mod session;
 mod shared;
 mod sky;
+mod textures;
 mod sound;
 mod ui;
 mod world;
