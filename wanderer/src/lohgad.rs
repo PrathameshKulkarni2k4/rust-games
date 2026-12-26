@@ -39,11 +39,16 @@ const SPUR: [Vec2; 4] = [
 ];
 
 /// The approach: from Lohagadwadi at the foot, up to the south corner.
-const PATH: [Vec2; 4] = [
-    Vec2::new(40.0, 210.0),
-    Vec2::new(28.0, 170.0),
-    Vec2::new(18.0, 140.0),
-    Vec2::new(10.0, 110.0),
+/// The approach switchbacks: four legs, so the climb is about 18 degrees
+/// instead of the 40 it was as a straight ramp.
+const PATH: [Vec2; 7] = [
+    Vec2::new(70.0, 215.0),
+    Vec2::new(20.0, 195.0),
+    Vec2::new(60.0, 175.0),
+    Vec2::new(15.0, 155.0),
+    Vec2::new(50.0, 135.0),
+    Vec2::new(10.0, 115.0),
+    Vec2::new(40.0, 105.0),
 ];
 
 fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
@@ -244,14 +249,21 @@ pub fn outline() -> Vec<(f32, f32, f32, f32, u8)> {
     lines
 }
 
-/// Where the four gates stand, and the height of the ground there.
+/// Where the four gates stand: on the path, at four heights up the climb.
 fn gate_positions() -> [(Vec2, f32, &'static str); 4] {
-    [
-        (Vec2::new(33.0, 178.0), PLATEAU_HEIGHT * 0.20, "Ganesh Darwaja"),
-        (Vec2::new(26.0, 158.0), PLATEAU_HEIGHT * 0.42, "Narayan Darwaja"),
-        (Vec2::new(20.0, 138.0), PLATEAU_HEIGHT * 0.62, "Hanuman Darwaja"),
-        (Vec2::new(12.0, 116.0), PLATEAU_HEIGHT * 0.88, "Maha Darwaja"),
-    ]
+    let mut gates = [
+        (Vec2::ZERO, 0.0, "Ganesh Darwaja"),
+        (Vec2::ZERO, 0.0, "Narayan Darwaja"),
+        (Vec2::ZERO, 0.0, "Hanuman Darwaja"),
+        (Vec2::ZERO, 0.0, "Maha Darwaja"),
+    ];
+    for (index, gate) in gates.iter_mut().enumerate() {
+        let t = 0.22 + index as f32 * 0.22;
+        let spot = path_point(t);
+        gate.0 = spot;
+        gate.1 = height_at(spot.x, spot.y);
+    }
+    gates
 }
 
 /// A point on the approach path, `t` from 0 at the foot to 1 at the plateau.
@@ -303,7 +315,7 @@ fn spawn_stairs(
     cube: &Handle<Mesh>,
     stone: &Handle<StandardMaterial>,
 ) {
-    const STEPS: usize = 96;
+    const STEPS: usize = 190;
     for i in 0..STEPS {
         let t = i as f32 / (STEPS - 1) as f32;
         let point = path_point(t);

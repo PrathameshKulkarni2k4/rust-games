@@ -129,7 +129,7 @@ pub const MAX_SHARDS: usize = 5;
 
 // ---- starting positions
 /// At the foot of the approach, where the Lohagadwadi steps begin.
-pub const PLAYER_START: Vec3 = Vec3::new(40.0, 4.0, 205.0);
+pub const PLAYER_START: Vec3 = Vec3::new(70.0, 4.0, 212.0);
 pub const CAR_START: Vec3 = Vec3::new(15.5, 1.0, 7.0);
 
 /// Road points a patrol car can appear at. The spawner picks the one furthest
