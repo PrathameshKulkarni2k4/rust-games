@@ -8,6 +8,7 @@ use bevy::color::LinearRgba;
 use bevy::core_pipeline::tonemapping::Tonemapping;
 use bevy::post_process::bloom::Bloom;
 use bevy::light::{CascadeShadowConfigBuilder, NotShadowCaster};
+use bevy::pbr::{DistanceFog, FogFalloff, ScreenSpaceAmbientOcclusion};
 use bevy::prelude::*;
 
 use crate::camera::ThirdPersonCamera;
@@ -202,6 +203,52 @@ fn spawn_street_furniture(
                 NotShadowCaster,
                 CityEntity,
             ));
+
+            // an overhead wire from this pole to the next one along the same road:
+            // the single most recognisable thing about an Indian street
+            if step + 1 < count {
+                let next_along = road.from + direction * ((step + 1) as f32 * spacing + spacing * 0.5);
+                let next_at = next_along + side * hand * (road.width * 0.5 + 1.3);
+                let span = at.distance(next_at);
+                if span > 1.0 && span < 60.0 {
+                    let middle = (at + next_at) * 0.5;
+                    commands.spawn((
+                        Mesh3d(art.cube.clone()),
+                        MeshMaterial3d(art.lamp_metal.clone()),
+                        Transform::from_xyz(middle.x, 4.45, middle.y)
+                            .with_rotation(Quat::from_rotation_y(
+                                (next_at.x - at.x).atan2(next_at.y - at.y),
+                            ))
+                            .with_scale(Vec3::new(0.05, 0.05, span)),
+                        NotShadowCaster,
+                        CityEntity,
+                    ));
+                }
+            }
+
+            // a parked two-wheeler at the kerb on some of them
+            if step % 3 == 1 {
+                let bike = along + side * hand * (road.width * 0.5 + 0.9);
+                let bike_yaw = (direction.x).atan2(direction.y);
+                commands.spawn((
+                    Mesh3d(art.cube.clone()),
+                    MeshMaterial3d(art.lamp_metal.clone()),
+                    Transform::from_xyz(bike.x, 0.55, bike.y)
+                        .with_rotation(Quat::from_rotation_y(bike_yaw))
+                        .with_scale(Vec3::new(0.34, 0.5, 1.5)),
+                    NotShadowCaster,
+                    CityEntity,
+                ));
+                commands.spawn((
+                    Mesh3d(art.cube.clone()),
+                    MeshMaterial3d(art.trim.clone()),
+                    Transform::from_xyz(bike.x, 0.95, bike.y)
+                        .with_rotation(Quat::from_rotation_y(bike_yaw))
+                        .with_scale(Vec3::new(0.30, 0.22, 0.55)),
+                    NotShadowCaster,
+                    CityEntity,
+                ));
+            }
 
             index += 1;
             if index % 5 == 0 && lit < MAX_LAMP_LIGHTS {
@@ -1380,6 +1427,18 @@ pub fn setup(
     // bright emissives from clipping to flat white.
     commands.spawn((
         Camera3d::default(),
+        // atmospheric depth: the far end of the peth fades instead of ending in a
+        // hard line, which is most of what makes a view read as a real place
+        DistanceFog {
+            color: Color::srgba(0.62, 0.66, 0.72, 0.55),
+            falloff: FogFalloff::Linear {
+                start: 45.0,
+                end: 240.0,
+            },
+            ..default()
+        },
+        // contact shading where walls meet the ground
+        ScreenSpaceAmbientOcclusion::default(),
         // 60 degrees vertical is about 90 horizontal on a 16:9 window: the wider,
         // slightly distorted look a close third-person camera needs. The default
         // 45 is a film lens, and it made an over-the-shoulder rig feel cramped.

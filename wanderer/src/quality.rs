@@ -8,6 +8,7 @@
 //! this scene, and being able to switch them off one at a time turns "it's
 //! laggy" into "it's the shadows" or "it's the bloom".
 
+use bevy::pbr::ScreenSpaceAmbientOcclusion;
 use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
 
@@ -59,8 +60,9 @@ pub fn cycle_quality(
 /// Apply the level to the sun and the camera.
 pub fn apply_quality(
     quality: Res<Quality>,
+    mut commands: Commands,
     mut suns: Query<&mut DirectionalLight, Without<crate::sky::Headlight>>,
-    mut cameras: Query<&mut Bloom, With<crate::camera::ThirdPersonCamera>>,
+    mut cameras: Query<(Entity, &mut Bloom), With<crate::camera::ThirdPersonCamera>>,
 ) {
     if !quality.is_changed() {
         return;
@@ -68,8 +70,14 @@ pub fn apply_quality(
     for mut sun in &mut suns {
         sun.shadow_maps_enabled = quality.shadows();
     }
-    for mut bloom in &mut cameras {
+    for (entity, mut bloom) in &mut cameras {
         bloom.intensity = if quality.bloom() { 0.15 } else { 0.0 };
+        // ambient occlusion is a full-screen depth pass; it goes at the lowest level
+        if quality.bloom() {
+            commands.entity(entity).insert(ScreenSpaceAmbientOcclusion::default());
+        } else {
+            commands.entity(entity).remove::<ScreenSpaceAmbientOcclusion>();
+        }
     }
 }
 
