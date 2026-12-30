@@ -17,3 +17,7 @@ inherits = "release"
 opt-level = "z"
 lto = true
 codegen-units = 1
+# 64 MB of wasm froze a browser tab. panic = "abort" drops the unwinding tables
+# and strip drops the symbol names - both are dead weight in a browser.
+panic = "abort"
+strip = true
