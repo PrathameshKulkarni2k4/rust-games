@@ -295,7 +295,8 @@ mod tests {
                 let a = all[i];
                 let b = all[j];
                 let gap = a.centre().distance(b.centre()) - (a.radius() + b.radius());
-                assert!(gap > -25.0, "{a:?} and {b:?} overlap by {-gap} m");
+                let overlap = -gap;
+                assert!(gap > -25.0, "{a:?} and {b:?} overlap by {overlap} m");
             }
         }
     }
