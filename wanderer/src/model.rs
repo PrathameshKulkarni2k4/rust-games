@@ -9,6 +9,7 @@
 //! with a `WorldInstanceReady` observer; animations go through an
 //! `AnimationGraph` plus an `AnimationGraphHandle` on the player.
 
+#[cfg(not(target_arch = "wasm32"))]
 use std::path::{Path, PathBuf};
 
 use bevy::gltf::Gltf;

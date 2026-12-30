@@ -540,7 +540,7 @@ fn spawn_gate(
     }
 
     // the wall over the arch, up to the parapet
-    let top = local(0.0, ARCH_SPRING + ARCH_RADIUS + 1.0);
+    let top = local(0.0, ARCH_SPRING + ARCH_RISE + 1.0);
     commands.spawn((
         Mesh3d(cube.clone()),
         MeshMaterial3d(stone.clone()),
