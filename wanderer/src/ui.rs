@@ -157,18 +157,18 @@ pub fn update_hud(
     let body = match progress.state {
         RunState::Title => format!(
             "WANDERER v{}\n\n\
-             A city, a car, five shards, and {:.0} seconds.\n\
-             Speed builds heat. Heat brings patrols. Being caught costs {}s.\n\n\
-             WASD      walk / drive\n\
+             Lohagad, above the Pawna valley. Five shards on the fort.\n\
+             Climb the stairs through the four gates. There is no clock.\n\n\
+             WASD      walk\n\
              SPACE     jump\n\
              F         enter or leave the car\n\
-             ESC       pause\n\
-             M         mute everything\n\n\
+             M         map\n\
+             F1        quality\n\
+             N         mute\n\
+             ESC       pause\n\n\
              {record}\n\n\
              PRESS SPACE TO START",
-            env!("CARGO_PKG_VERSION"),
-            MISSION_TIME,
-            BUST_PENALTY as i32
+            env!("CARGO_PKG_VERSION")
         ),
         RunState::Playing => {
             let line = match *mode {
