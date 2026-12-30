@@ -19,6 +19,17 @@ cargo build -p wanderer --profile wasm-release --target wasm32-unknown-unknown -
 Write-Host "3/4  wasm-bindgen"
 $wasm = Join-Path $root "target\wasm32-unknown-unknown\wasm-release\wanderer.wasm"
 if (-not (Test-Path $wasm)) { throw "no wasm at $wasm - did the cargo build fail?" }
+
+# The CLI has to be the same version as the wasm-bindgen crate the build
+# resolved, or it refuses the .wasm. Read the version out of cargo metadata.
+if (-not (Get-Command wasm-bindgen -ErrorAction SilentlyContinue)) {
+    $version = (cargo metadata --format-version 1 | ConvertFrom-Json).packages |
+        Where-Object { $_.name -eq "wasm-bindgen" } |
+        Select-Object -First 1 -ExpandProperty version
+    Write-Host "  wasm-bindgen-cli not found, installing $version"
+    cargo install wasm-bindgen-cli --version $version --locked
+}
+
 wasm-bindgen --target web --out-dir "$web\pkg" --out-name wanderer $wasm
 
 Write-Host "4/4  assets"
