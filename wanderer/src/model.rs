@@ -114,6 +114,13 @@ struct CrowdAnimator;
 /// root those disagree, the model loads and the check says it is missing, and the
 /// game spawns the primitive figure too - two characters in one spot.
 pub fn model_available() -> bool {
+    // In the browser there is no filesystem to stat: the assets are served over
+    // HTTP and the loader is the only thing that can say whether they are there.
+    #[cfg(target_arch = "wasm32")]
+    return true;
+
+    #[cfg(not(target_arch = "wasm32"))]
+    {
     let relative = "assets/models/character.glb";
     let mut candidates = vec![PathBuf::from(relative), PathBuf::from("..").join(relative)];
 
@@ -127,6 +134,7 @@ pub fn model_available() -> bool {
     }
 
     candidates.iter().any(|path| path.exists())
+    }
 }
 
 /// Finds a clip whose name contains any of the given fragments.

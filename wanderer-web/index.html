@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Wanderer — Lohagad</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        height: 100%;
+        background: #0b0d10;
+        overflow: hidden;
+        font-family: system-ui, sans-serif;
+      }
+      /* Bevy makes its own canvas and appends it to the body. */
+      canvas {
+        display: block;
+        width: 100vw;
+        height: 100vh;
+      }
+      #loading {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        align-items: center;
+        justify-content: center;
+        color: #d8d2c4;
+        font-size: 15px;
+        text-align: center;
+        padding: 24px;
+      }
+      #loading code {
+        font-size: 13px;
+        color: #9aa3ad;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="loading">
+      <div>Loading Wanderer…</div>
+      <code>the first load fetches ~30 MB of wasm and assets</code>
+    </div>
+
+    <script type="module">
+      import init from "./pkg/wanderer.js";
+
+      init()
+        .then(() => {
+          document.getElementById("loading").style.display = "none";
+        })
+        .catch((error) => {
+          document.getElementById("loading").innerHTML =
+            "<div>Wanderer could not start</div><code>" +
+            String(error) +
+            "</code>";
+        });
+    </script>
+  </body>
+</html>

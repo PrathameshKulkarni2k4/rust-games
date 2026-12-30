@@ -9,3 +9,11 @@ opt-level = 1
 
 [profile.dev.package."*"]
 opt-level = 3
+
+# The browser has to download the binary, so the wasm build trades compile time
+# for size: opt-level "z", LTO, one codegen unit.
+[profile.wasm-release]
+inherits = "release"
+opt-level = "z"
+lto = true
+codegen-units = 1

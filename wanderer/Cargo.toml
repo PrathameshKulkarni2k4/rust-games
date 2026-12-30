@@ -13,3 +13,8 @@ gltf-model = []
 # Without it the textures fail to load and any material that references them
 # never becomes ready - which makes the geometry that uses them invisible.
 bevy = { version = "0.20.1", features = ["jpeg"] }
+
+# The browser build needs Bevy's `web` feature, which turns on browser APIs
+# (time, tasks). It only does anything on wasm32, so it is set per target.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+bevy = { version = "0.20.1", features = ["jpeg", "web"] }
