@@ -264,6 +264,17 @@ pub fn terrain_mesh(segments: u32, size: f32) -> Mesh {
     mesh
 }
 
+/// Where the player actually starts: on the ground at `PLAYER_START`, not the
+/// 4 m above it the constant says. Gravity is off on the title screen, so
+/// without this the character floats there.
+pub fn player_spawn() -> Vec3 {
+    Vec3::new(
+        PLAYER_START.x,
+        height_at(PLAYER_START.x, PLAYER_START.z) + PLAYER_HEIGHT * 0.5,
+        PLAYER_START.z,
+    )
+}
+
 /// The fort's outline for the map screens: the plateau rim, the spur, the path.
 pub fn outline() -> Vec<(f32, f32, f32, f32, u8)> {
     let mut lines = Vec::new();

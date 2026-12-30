@@ -74,7 +74,7 @@ pub fn session_input(
         wanted.heat = 0.0;
 
         if let Ok((mut transform, mut visibility)) = players.single_mut() {
-            transform.translation = PLAYER_START;
+            transform.translation = crate::lohgad::player_spawn();
             *visibility = Visibility::Hidden;
         }
         if let Ok((mut transform, mut car)) = cars.single_mut() {
@@ -141,7 +141,7 @@ pub fn session_input(
             wanted.heat = 0.0;
 
             if let Ok((mut transform, mut visibility)) = players.single_mut() {
-                transform.translation = PLAYER_START;
+                transform.translation = crate::lohgad::player_spawn();
                 *visibility = Visibility::Hidden;
             }
             if let Ok((mut transform, mut car)) = cars.single_mut() {

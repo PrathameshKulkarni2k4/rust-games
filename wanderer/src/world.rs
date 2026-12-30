@@ -1522,13 +1522,13 @@ pub fn setup(
             alpha_mode: AlphaMode::Blend,
             ..default()
         })),
-        Transform::from_translation(PLAYER_START),
+        Transform::from_translation(crate::lohgad::player_spawn()),
         Visibility::Hidden,
         Player::default(),
     ));
 
     if !crate::character::using_gltf_model() {
-        spawn_character(&mut commands, &mut meshes, &mut materials, PLAYER_START);
+        spawn_character(&mut commands, &mut meshes, &mut materials, crate::lohgad::player_spawn());
     }
 
     // ---- the sun. sky.rs moves and dims it through the day.
@@ -1615,10 +1615,13 @@ pub fn setup(
         Bloom::NATURAL,
         Tonemapping::TonyMcMapface,
         Transform::from_translation(
-            PLAYER_START
+            crate::lohgad::player_spawn()
                 + Vec3::new(CAM_SHOULDER, CAM_UP_TPP, CAM_BACK_TPP),
         )
-        .looking_at(PLAYER_START + Vec3::Y * CAM_FOCUS_HEIGHT, Vec3::Y),
+        .looking_at(
+            crate::lohgad::player_spawn() + Vec3::Y * CAM_FOCUS_HEIGHT,
+            Vec3::Y,
+        ),
         ThirdPersonCamera,
     ));
 
