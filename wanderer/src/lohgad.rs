@@ -395,6 +395,35 @@ fn path_distance(point: Vec2) -> f32 {
     best
 }
 
+/// A low parapet along a cliff edge: about a metre high, flat block top, no
+/// merlons. That is what the Lohagad rim has in the photographs - the cliff is
+/// the defence, not the wall.
+fn parapet_run(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    material: &Handle<StandardMaterial>,
+    a: Vec2,
+    b: Vec2,
+    height: f32,
+) {
+    let length = a.distance(b);
+    if length < 1.0 {
+        return;
+    }
+    let repeats = (length / 2.5).round().clamp(1.0, 24.0) as u32;
+    let mesh = meshes.add(crate::textures::tiled_box(1, 1, repeats));
+    let middle = (a + b) * 0.5;
+    let yaw = (b.x - a.x).atan2(b.y - a.y);
+
+    commands.spawn((
+        Mesh3d(mesh),
+        MeshMaterial3d(material.clone()),
+        Transform::from_xyz(middle.x, height + 0.55, middle.y)
+            .with_rotation(Quat::from_rotation_y(yaw))
+            .with_scale(Vec3::new(0.8, 1.1, length)),
+    ));
+}
+
 /// A wall: a body and a row of merlons along the top, so it reads as a wall and
 /// not as a plank.
 fn wall_run(
@@ -480,19 +509,34 @@ fn spawn_gate(
         ));
     }
 
-    // the arch: a semicircle of voussoirs, each turned to sit on the curve
-    const ARCH_RADIUS: f32 = 1.7;
-    const ARCH_SPRING: f32 = 3.4;
-    for i in 0..9 {
-        let angle = std::f32::consts::PI * i as f32 / 8.0;
-        let at = local(angle.cos() * ARCH_RADIUS, ARCH_SPRING + angle.sin() * ARCH_RADIUS);
-        commands.spawn((
-            Mesh3d(cube.clone()),
-            MeshMaterial3d(stone.clone()),
-            Transform::from_xyz(at.x, at.y, at.z)
-                .with_rotation(turn * Quat::from_rotation_z(angle - std::f32::consts::FRAC_PI_2))
-                .with_scale(Vec3::new(0.55, 0.42, 1.5)),
-        ));
+    // The arch is POINTED, as the Ganesh Darwaja's is in the photographs - two
+    // curves meeting at an apex, not a semicircle. Each voussoir is turned to
+    // sit on the curve it belongs to.
+    const ARCH_HALF: f32 = 1.7;
+    const ARCH_SPRING: f32 = 3.0;
+    const ARCH_RISE: f32 = 2.0;
+    for side in [-1.0f32, 1.0] {
+        let (p0x, p0y) = (side * ARCH_HALF, ARCH_SPRING);
+        let (p1x, p1y) = (side * ARCH_HALF * 0.40, ARCH_SPRING + ARCH_RISE * 1.08);
+        let (p2x, p2y) = (0.0, ARCH_SPRING + ARCH_RISE);
+
+        for i in 0..5 {
+            let t = (i as f32 + 0.5) / 5.0;
+            let inv = 1.0 - t;
+            let x = inv * inv * p0x + 2.0 * inv * t * p1x + t * t * p2x;
+            let y = inv * inv * p0y + 2.0 * inv * t * p1y + t * t * p2y;
+            let dx = 2.0 * inv * (p1x - p0x) + 2.0 * t * (p2x - p1x);
+            let dy = 2.0 * inv * (p1y - p0y) + 2.0 * t * (p2y - p1y);
+            let angle = dy.atan2(dx);
+            let at = local(x, y);
+            commands.spawn((
+                Mesh3d(cube.clone()),
+                MeshMaterial3d(stone.clone()),
+                Transform::from_xyz(at.x, at.y, at.z)
+                    .with_rotation(turn * Quat::from_rotation_z(angle - std::f32::consts::FRAC_PI_2))
+                    .with_scale(Vec3::new(0.6, 0.42, 1.5)),
+            ));
+        }
     }
 
     // the wall over the arch, up to the parapet
@@ -505,7 +549,8 @@ fn spawn_gate(
             .with_scale(Vec3::new(5.4, 1.0, 1.7)),
     ));
 
-    // the doorway: dark, so it reads as an opening, and lower than the arch
+    // the door: two teak leaves, with iron bosses studded across them, as the
+    // Ganesh Darwaja's have
     let door = local(0.0, 1.8);
     commands.spawn((
         Mesh3d(cube.clone()),
@@ -514,6 +559,20 @@ fn spawn_gate(
             .with_rotation(turn)
             .with_scale(Vec3::new(2.3, 3.6, 0.4)),
     ));
+    for column in 0..4 {
+        for row in 0..3 {
+            let bx = -0.75 + column as f32 * 0.5;
+            let by = 0.6 + row as f32 * 1.1;
+            let at = local(bx, by);
+            commands.spawn((
+                Mesh3d(cube.clone()),
+                MeshMaterial3d(stone.clone()),
+                Transform::from_xyz(at.x, at.y, at.z)
+                    .with_rotation(turn)
+                    .with_scale(Vec3::new(0.16, 0.16, 0.16)),
+            ));
+        }
+    }
 
     // a step in front of the gate
     let step = local(0.0, 0.0);
@@ -562,6 +621,8 @@ pub fn spawn_lohagad(
     // dark basalt for the cliffs and the slopes - the mossy ground map read as
     // an olive hill rather than rock
     let rock = materials.add(StandardMaterial {
+        // a warm tint: the Deccan basalt in the photographs is tan-brown
+        base_color: Color::srgb(1.0, 0.90, 0.76),
         base_color_texture: Some(repeating(assets, "textures/seaside_rock_diff_1k.jpg")),
         normal_map_texture: Some(repeating(assets, "textures/seaside_rock_nor_gl_1k.jpg")),
         metallic_roughness_texture: Some(repeating(assets, "textures/seaside_rock_arm_1k.jpg")),
@@ -608,22 +669,50 @@ pub fn spawn_lohagad(
     ));
 
     let cube = meshes.add(Cuboid::new(1.0, 1.0, 1.0));
+
+    // ---- the rim walk: a stone-paved strip just inside the parapet, the way
+    // the real plateau is paved along its edge
+    let centre = PLATEAU
+        .iter()
+        .fold(Vec2::ZERO, |sum, corner| sum + *corner)
+        / PLATEAU.len() as f32;
+    for i in 0..PLATEAU.len() {
+        let a = PLATEAU[i];
+        let b = PLATEAU[(i + 1) % PLATEAU.len()];
+        let middle = (a + b) * 0.5;
+        let inward = (centre - middle).normalize_or_zero();
+        let inner_a = a + inward * 1.5;
+        let inner_b = b + inward * 1.5;
+        let length = inner_a.distance(inner_b);
+        if length < 2.0 {
+            continue;
+        }
+        let yaw = (inner_b.x - inner_a.x).atan2(inner_b.y - inner_a.y);
+        commands.spawn((
+            Mesh3d(cube.clone()),
+            MeshMaterial3d(stone.clone()),
+            Transform::from_xyz(
+                middle.x + inward.x * 1.5,
+                PLATEAU_HEIGHT + 0.08,
+                middle.y + inward.y * 1.5,
+            )
+            .with_rotation(Quat::from_rotation_y(yaw))
+            .with_scale(Vec3::new(2.6, 0.16, length)),
+        ));
+    }
     let tower = meshes.add(Cylinder::new(2.2, 9.0));
     let boulder = meshes.add(Sphere::new(1.0));
 
-    // ---- walls along the plateau rim, with merlons
+    // ---- the plateau rim: a low parapet, not a wall
     let n = PLATEAU.len();
     for i in 0..n {
-        wall_run(
+        parapet_run(
             commands,
             meshes,
-            &cube,
             &stone,
             PLATEAU[i],
             PLATEAU[(i + 1) % n],
             PLATEAU_HEIGHT,
-            5.0,
-            2.0,
         );
     }
 
@@ -636,16 +725,13 @@ pub fn spawn_lohagad(
             let normal = Vec2::new(-along.y, along.x);
             let taper_a = 10.0 - 8.0 * (i as f32 / (SPUR.len() - 1) as f32);
             let taper_b = 10.0 - 8.0 * ((i + 1) as f32 / (SPUR.len() - 1) as f32);
-            wall_run(
+            parapet_run(
                 commands,
                 meshes,
-                &cube,
                 &stone,
                 a + normal * taper_a * hand,
                 b + normal * taper_b * hand,
                 SPUR_HEIGHT,
-                3.5,
-                1.6,
             );
         }
     }
