@@ -81,9 +81,6 @@ fn inside_polygon(p: Vec2, poly: &[Vec2]) -> bool {
 
 /// Distance to the plateau outline: negative inside it.
 fn plateau_distance(p: Vec2) -> f32 {
-    if inside_polygon(p, &PLATEAU) {
-        return -1.0;
-    }
     let n = PLATEAU.len();
     let mut best = f32::MAX;
     for i in 0..n {
@@ -92,7 +89,14 @@ fn plateau_distance(p: Vec2) -> f32 {
             best = d;
         }
     }
-    best
+    // The real signed distance, not a constant -1: the rim jag is added to this,
+    // and with -1 inside the plateau the jag reached +2.3 and punched 4 m pits
+    // into the table top.
+    if inside_polygon(p, &PLATEAU) {
+        -best
+    } else {
+        best
+    }
 }
 
 /// Distance to the spur spine, and how far along it that is (0 at the plateau,
@@ -139,20 +143,28 @@ pub fn height_at(x: f32, z: f32) -> f32 {
         height = height.max(SPUR_HEIGHT * fall);
     }
 
+    // the ramp is parameterised by length along the path, so every leg climbs
+    // at the same angle
+    let total: f32 = (0..PATH.len() - 1).map(|i| PATH[i].distance(PATH[i + 1])).sum();
     let mut nearest = f32::MAX;
     let mut nearest_t = 0.0;
+    let mut before = 0.0;
     for pair in 0..PATH.len() - 1 {
+        let span = PATH[pair].distance(PATH[pair + 1]);
         let (d, t) = segment_distance(p, PATH[pair], PATH[pair + 1]);
         if d < nearest {
             nearest = d;
-            nearest_t = (pair as f32 + t) / (PATH.len() - 1) as f32;
+            nearest_t = (before + t * span) / total;
         }
+        before += span;
     }
     let ramp = PLATEAU_HEIGHT * nearest_t;
-    if nearest < 5.0 {
+    // a wider shoulder: 4 m was narrower than a terrain cell, so the mesh could
+    // not represent it and stood up to 29 m away from the walkable height
+    if nearest < 6.0 {
         height = height.max(ramp);
-    } else if nearest < 9.0 {
-        let fall = 1.0 - smoothstep(5.0, 9.0, nearest);
+    } else if nearest < 16.0 {
+        let fall = 1.0 - smoothstep(6.0, 16.0, nearest);
         height = height.max(ramp * fall);
     }
 
@@ -311,11 +323,22 @@ fn gate_positions() -> [(Vec2, f32, &'static str); 4] {
 }
 
 /// A point on the approach path, `t` from 0 at the foot to 1 at the plateau.
+///
+/// `t` is a fraction of the path's LENGTH. It used to be a fraction of the
+/// number of spans, which made the climb 25 degrees on the short legs and 15
+/// on the long ones.
 fn path_point(t: f32) -> Vec2 {
-    let spans = (PATH.len() - 1) as f32;
-    let scaled = (t.clamp(0.0, 1.0)) * spans;
-    let span = (scaled.floor() as usize).min(PATH.len() - 2);
-    PATH[span].lerp(PATH[span + 1], scaled - span as f32)
+    let total: f32 = (0..PATH.len() - 1).map(|i| PATH[i].distance(PATH[i + 1])).sum();
+    let mut remaining = t.clamp(0.0, 1.0) * total;
+
+    for i in 0..PATH.len() - 1 {
+        let span = PATH[i].distance(PATH[i + 1]);
+        if remaining <= span || i == PATH.len() - 2 {
+            return PATH[i].lerp(PATH[i + 1], (remaining / span).clamp(0.0, 1.0));
+        }
+        remaining -= span;
+    }
+    PATH[PATH.len() - 1]
 }
 
 /// A buruj: a round bastion with a ring of merlons, standing on the wall line.
@@ -374,7 +397,7 @@ fn spawn_stairs(
         commands.spawn((
             Mesh3d(cube.clone()),
             MeshMaterial3d(stone.clone()),
-            Transform::from_xyz(point.x, ground - 0.10, point.y)
+            Transform::from_xyz(point.x, ground - 0.23, point.y)
                 .with_rotation(Quat::from_rotation_y(yaw))
                 .with_scale(Vec3::new(2.6, 0.5, 0.85)),
         ));
@@ -415,24 +438,40 @@ fn parapet_run(
     material: &Handle<StandardMaterial>,
     a: Vec2,
     b: Vec2,
-    height: f32,
+    nominal: f32,
 ) {
+    // Subdivide and sit every piece on the real ground. The rim has a jag, so a
+    // single run along the polygon edge floated up to 11 m over the cliff.
     let length = a.distance(b);
     if length < 1.0 {
         return;
     }
-    let repeats = (length / 2.5).round().clamp(1.0, 24.0) as u32;
-    let mesh = meshes.add(crate::textures::tiled_box(1, 1, repeats));
-    let middle = (a + b) * 0.5;
-    let yaw = (b.x - a.x).atan2(b.y - a.y);
+    let pieces = ((length / 6.0).ceil() as usize).max(1);
 
-    commands.spawn((
-        Mesh3d(mesh),
-        MeshMaterial3d(material.clone()),
-        Transform::from_xyz(middle.x, height + 0.55, middle.y)
-            .with_rotation(Quat::from_rotation_y(yaw))
-            .with_scale(Vec3::new(0.8, 1.1, length)),
-    ));
+    for i in 0..pieces {
+        let p0 = a.lerp(b, i as f32 / pieces as f32);
+        let p1 = a.lerp(b, (i + 1) as f32 / pieces as f32);
+        let middle = (p0 + p1) * 0.5;
+        let ground = height_at(middle.x, middle.y);
+
+        // a piece whose ground is far below the rim is over the cliff: no wall
+        if ground < nominal - 6.0 {
+            continue;
+        }
+
+        let piece = p0.distance(p1);
+        let repeats = (piece / 2.5).round().clamp(1.0, 24.0) as u32;
+        let mesh = meshes.add(crate::textures::tiled_box(1, 1, repeats));
+        let yaw = (p1.x - p0.x).atan2(p1.y - p0.y);
+
+        commands.spawn((
+            Mesh3d(mesh),
+            MeshMaterial3d(material.clone()),
+            Transform::from_xyz(middle.x, ground + 0.55, middle.y)
+                .with_rotation(Quat::from_rotation_y(yaw))
+                .with_scale(Vec3::new(0.8, 1.1, piece)),
+        ));
+    }
 }
 
 /// A wall: a body and a row of merlons along the top, so it reads as a wall and
@@ -455,7 +494,8 @@ fn wall_run(
     // a tiled mesh, so the masonry repeats every 2.5 m instead of stretching one
     // copy down the whole wall
     let repeats = (length / 2.5).round().clamp(1.0, 24.0) as u32;
-    let mesh = meshes.add(crate::textures::tiled_box(1, 2, repeats));
+    let vertical = (wall_height / 2.5).round().max(1.0) as u32;
+    let mesh = meshes.add(crate::textures::tiled_box(1, vertical, repeats));
     let middle = (a + b) * 0.5;
     let yaw = (b.x - a.x).atan2(b.y - a.y);
     let direction = (b - a) / length;
@@ -509,13 +549,15 @@ fn spawn_gate(
         Vec3::new(spot.x + v.x, height + y, spot.y + v.z)
     };
 
-    // two round towers either side
+    // two round towers either side, each on the ground at its own x/z: using
+    // the gate's height buried one tower 2 m and left another 7.5 m in the air
     for side in [-1.0f32, 1.0] {
-        let at = local(side * 3.5, 3.5);
+        let at = local(side * 3.5, 0.0);
+        let ground = height_at(at.x, at.z);
         commands.spawn((
             Mesh3d(tower_mesh.clone()),
             MeshMaterial3d(stone.clone()),
-            Transform::from_xyz(at.x, at.y, at.z)
+            Transform::from_xyz(at.x, ground + 3.5, at.z)
                 .with_scale(Vec3::new(0.82, 0.78, 0.82)),
         ));
     }
@@ -551,7 +593,7 @@ fn spawn_gate(
     }
 
     // the wall over the arch, up to the parapet
-    let top = local(0.0, ARCH_SPRING + ARCH_RISE + 1.0);
+    let top = local(0.0, ARCH_SPRING + ARCH_RISE + 0.7);
     commands.spawn((
         Mesh3d(cube.clone()),
         MeshMaterial3d(stone.clone()),
@@ -560,25 +602,29 @@ fn spawn_gate(
             .with_scale(Vec3::new(5.4, 1.0, 1.7)),
     ));
 
-    // the door: two teak leaves, with iron bosses studded across them, as the
-    // Ganesh Darwaja's have
-    let door = local(0.0, 1.8);
-    commands.spawn((
-        Mesh3d(cube.clone()),
-        MeshMaterial3d(dark.clone()),
-        Transform::from_xyz(door.x, door.y, door.z)
-            .with_rotation(turn)
-            .with_scale(Vec3::new(2.3, 3.6, 0.4)),
-    ));
+    // the door: two teak leaves either side of an opening, not one slab across
+    // the passage - the player walks through here
+    for side in [-1.0f32, 1.0] {
+        let leaf = local(side * 0.95, 1.8);
+        commands.spawn((
+            Mesh3d(cube.clone()),
+            MeshMaterial3d(dark.clone()),
+            Transform::from_xyz(leaf.x, leaf.y, leaf.z)
+                .with_rotation(turn)
+                .with_scale(Vec3::new(0.62, 3.6, 0.4)),
+        ));
+    }
     for column in 0..4 {
         for row in 0..3 {
-            let bx = -0.75 + column as f32 * 0.5;
+            let bx = -1.1 + column as f32 * 0.62;
             let by = 0.6 + row as f32 * 1.1;
+            // out on the face of the leaf, not the slab's mid-plane
+            let out = turn * Vec3::new(0.0, 0.0, 0.24);
             let at = local(bx, by);
             commands.spawn((
                 Mesh3d(cube.clone()),
                 MeshMaterial3d(stone.clone()),
-                Transform::from_xyz(at.x, at.y, at.z)
+                Transform::from_xyz(at.x + out.x, at.y, at.z + out.z)
                     .with_rotation(turn)
                     .with_scale(Vec3::new(0.16, 0.16, 0.16)),
             ));
@@ -667,7 +713,7 @@ pub fn spawn_lohagad(
 
     // ---- terrain
     commands.spawn((
-        Mesh3d(meshes.add(terrain_mesh(160, WORLD_HALF * 2.0))),
+        Mesh3d(meshes.add(terrain_mesh(256, WORLD_HALF * 2.0))),
         MeshMaterial3d(rock.clone()),
         Transform::IDENTITY,
     ));
@@ -855,12 +901,30 @@ mod tests {
 
     #[test]
     fn plateau_is_flat_and_high() {
-        for (x, z) in [(20.0, 20.0), (60.0, 30.0), (0.0, 30.0)] {
-            assert!(
-                (height_at(x, z) - PLATEAU_HEIGHT).abs() < 0.5,
-                "the plateau is not flat at ({x}, {z})"
-            );
+        // Scan the whole plateau, not three points. Three points missed the pits
+        // the rim jag used to punch 4 m deep into the table top.
+        let mut checked = 0;
+        let mut x = -60.0;
+        while x <= 110.0 {
+            let mut z = -40.0;
+            while z <= 100.0 {
+                if inside_polygon(Vec2::new(x, z), &PLATEAU) {
+                    let d = plateau_distance(Vec2::new(x, z));
+                    // well inside the rim, clear of the jag
+                    if d < -4.0 {
+                        let h = height_at(x, z);
+                        assert!(
+                            (h - PLATEAU_HEIGHT).abs() < 0.5,
+                            "the plateau is {h} m at ({x}, {z})"
+                        );
+                        checked += 1;
+                    }
+                }
+                z += 2.0;
+            }
+            x += 2.0;
         }
+        assert!(checked > 500, "only checked {checked} plateau points");
     }
 
     #[test]
@@ -937,9 +1001,39 @@ mod tests {
 
     #[test]
     fn a_stair_tread_sits_on_the_ground() {
-        // the tread is 0.5 m tall, centred 0.10 m below the ground
-        let ground = 40.0;
-        let top = ground - 0.10 + 0.25;
-        assert!(top > ground, "the tread is buried: top {top} vs ground {ground}");
+        // The tread is 0.5 m tall, centred 0.23 m below the walkable ground, so
+        // its top is 0.02 m above it. It used to sit 0.15 m above, and the
+        // player's feet sank into every step.
+        for t in [0.1, 0.3, 0.5, 0.7, 0.9] {
+            let point = path_point(t);
+            let ground = height_at(point.x, point.y);
+            let top = ground - 0.23 + 0.25;
+            assert!(
+                (top - ground).abs() < 0.05,
+                "the tread top is {:.2} m off the ground at t={t}",
+                top - ground
+            );
+        }
+    }
+
+    #[test]
+    fn the_climb_angle_is_even() {
+        // the ramp was parameterised per span, so the short legs climbed 25
+        // degrees and the long ones 15
+        let mut steepest = 0.0f32;
+        let mut gentlest = f32::MAX;
+        for i in 0..60 {
+            let a = path_point(i as f32 / 60.0);
+            let b = path_point((i + 1) as f32 / 60.0);
+            let run = a.distance(b);
+            let rise = height_at(b.x, b.y) - height_at(a.x, a.y);
+            let angle = (rise / run.max(1e-3)).atan().to_degrees();
+            steepest = steepest.max(angle);
+            gentlest = gentlest.min(angle);
+        }
+        assert!(
+            steepest - gentlest < 6.0,
+            "the climb is uneven: {gentlest:.1} to {steepest:.1} degrees"
+        );
     }
 }

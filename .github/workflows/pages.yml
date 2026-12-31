@@ -49,6 +49,18 @@ jobs:
             --out-name wanderer \
             target/wasm32-unknown-unknown/wasm-release/wanderer.wasm
 
+      # The single biggest lever on the wasm size. Must run AFTER wasm-bindgen:
+      # wasm-opt on the raw cargo output makes wasm-bindgen panic.
+      - name: wasm-opt
+        run: |
+          curl -sSL https://github.com/WebAssembly/binaryen/releases/download/version_123/binaryen-version_123-x86_64-linux.tar.gz | tar -xz
+          ./binaryen-version_123/bin/wasm-opt -Oz --strip-debug --strip-producers \
+            --enable-bulk-memory --enable-nontrapping-float-to-int \
+            --enable-sign-ext --enable-mutable-globals \
+            -o wanderer-web/pkg/wanderer_bg.wasm.opt wanderer-web/pkg/wanderer_bg.wasm
+          mv wanderer-web/pkg/wanderer_bg.wasm.opt wanderer-web/pkg/wanderer_bg.wasm
+          ls -la wanderer-web/pkg/*.wasm
+
       - name: Assets beside the page
         run: |
           rm -rf wanderer-web/assets
